@@ -1,10 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { AUDIENCES, MOODS, audienceOf, moodsFor, type Audience, type Mood } from "@/lib/moviePreferences";
+import { formatRatingSources } from "@/lib/ratings";
 import { orderRecommendations, RECOMMENDATION_PAGE_SIZE, SORTS, type RecommendationSort } from "@/lib/recommendationOrder";
 import type { Compatibility, FeatureKind, Profile, Recommendation } from "@/lib/analysis";
 import { KIND_LABEL } from "@/lib/analysis";
+
+const LANGUAGE_NAMES = new Intl.DisplayNames(["tr"], { type: "language", fallback: "code" });
+const AUDIENCE_BY_ID = new Map(AUDIENCES.map((item) => [item.id, item]));
+const MOOD_BY_ID = new Map(MOODS.map((item) => [item.id, item]));
+const AUDIENCE_HINT = AUDIENCES.map((item) => ("max" in item
+  ? `${item.label}: ${item.min.toLocaleString("tr-TR")}–${item.max.toLocaleString("tr-TR")} oy`
+  : `${item.label}: ${item.min.toLocaleString("tr-TR")} ve üzeri oy`)).join(" · ");
+
+function uniqueSorted(values: string[], selected: string) {
+  return [...new Set([...values, selected].filter(Boolean))].sort((x, y) => x.localeCompare(y, "tr"));
+}
 
 export interface AiResult {
   pick?: string;
@@ -56,7 +68,7 @@ function compatText(c: Compatibility) {
   return "Zıt kutuplar! Orta yolu bulan filmler kritik.";
 }
 
-export function CompatibilitySection({ c, a, b }: { c: Compatibility; a: Profile; b: Profile }) {
+export const CompatibilitySection = memo(function CompatibilitySection({ c, a, b }: { c: Compatibility; a: Profile; b: Profile }) {
   const maxShare = Math.max(1, ...c.genreCompare.flatMap((g) => [g.a, g.b]));
   return (
     <section className="card flex flex-col gap-6">
@@ -132,7 +144,7 @@ export function CompatibilitySection({ c, a, b }: { c: Compatibility; a: Profile
       </div>
     </section>
   );
-}
+});
 
 function FilmPairs({ title, rows, a, b }: { title: string; rows: Compatibility["agreements"]; a: string; b: string }) {
   return (
@@ -175,7 +187,7 @@ const PLURAL: Record<FeatureKind, string> = {
   runtime: "süreler",
 };
 
-export function ProfileCard({ p, accent }: { p: Profile; accent: "orange" | "blue" }) {
+export const ProfileCard = memo(function ProfileCard({ p, accent }: { p: Profile; accent: "orange" | "blue" }) {
   const text = accent === "orange" ? "text-lborange" : "text-lbblue";
   const bar = accent === "orange" ? "bg-lborange" : "bg-lbblue";
   const maxH = Math.max(1, ...p.ratingHist);
@@ -240,7 +252,7 @@ export function ProfileCard({ p, accent }: { p: Profile; accent: "orange" | "blu
               <a key={f.meta.key} href={f.meta.url} target="_blank" rel="noreferrer" title={`${f.meta.name} ${star(f.rating)}`}>
                 {f.meta.poster ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.meta.poster} alt={f.meta.name} className="aspect-[2/3] w-full rounded object-cover" />
+                  <img src={f.meta.poster} alt={f.meta.name} loading="lazy" decoding="async" className="aspect-[2/3] w-full rounded object-cover" />
                 ) : (
                   <div className="flex aspect-[2/3] items-center justify-center rounded bg-panel-2 p-1 text-center text-[10px]">{f.meta.name}</div>
                 )}
@@ -251,7 +263,7 @@ export function ProfileCard({ p, accent }: { p: Profile; accent: "orange" | "blu
       )}
     </section>
   );
-}
+});
 
 export function Recommendations({
   recs,
@@ -278,48 +290,76 @@ export function Recommendations({
   const [mood, setMood] = useState<Mood | "">("");
   const [audience, setAudience] = useState<Audience | "">("");
   const [sort, setSort] = useState<RecommendationSort>("balanced");
-  const languageNames = new Intl.DisplayNames(["tr"], { type: "language", fallback: "code" });
-  const options = (values: string[], selected: string) => [...new Set([...values, selected].filter(Boolean))].sort((x, y) => x.localeCompare(y, "tr"));
-  const genres = options(recs.flatMap((r) => r.meta.genres), fields.genre);
-  const countries = options(recs.flatMap((r) => r.meta.countries), fields.country);
-  const languages = options(recs.flatMap((r) => r.meta.originalLanguage && /^[a-z]{2,3}$/i.test(r.meta.originalLanguage) ? [r.meta.originalLanguage] : []), fields.language);
-  const decades = options(recs.flatMap((r) => r.meta.year ? [String(Math.floor(r.meta.year / 10) * 10)] : []), fields.year)
-    .map(Number).sort((x, y) => y - x);
   const [filter, setFilter] = useState<"all" | "both" | "watchlist" | "discover">("all");
-  const aiText = new Map((ai?.items ?? []).map((i) => [i.key, i.text]));
 
-  const metadataMatches = recs.filter(({ meta }) => {
+  const genres = useMemo(() => uniqueSorted(recs.flatMap((r) => r.meta.genres), fields.genre), [recs, fields.genre]);
+  const countries = useMemo(() => uniqueSorted(recs.flatMap((r) => r.meta.countries), fields.country), [recs, fields.country]);
+  const languages = useMemo(
+    () => uniqueSorted(recs.flatMap((r) => r.meta.originalLanguage && /^[a-z]{2,3}$/i.test(r.meta.originalLanguage) ? [r.meta.originalLanguage] : []), fields.language),
+    [recs, fields.language],
+  );
+  const decades = useMemo(
+    () => uniqueSorted(recs.flatMap((r) => r.meta.year ? [String(Math.floor(r.meta.year / 10) * 10)] : []), fields.year).map(Number).sort((x, y) => y - x),
+    [recs, fields.year],
+  );
+  const aiText = useMemo(() => new Map((ai?.items ?? []).map((i) => [i.key, i.text])), [ai]);
+
+  const metadataMatches = useMemo(() => recs.filter(({ meta }) => {
     if (mood && !moodsFor(meta).includes(mood)) return false;
     if (audience && audienceOf(meta.voteCount) !== audience) return false;
     if (fields.runtime && (!meta.runtime || meta.runtime > Number(fields.runtime))) return false;
     if (fields.genre && !meta.genres.includes(fields.genre)) return false;
-    if (fields.year && (!meta.year || Math.floor(meta.year / 10) * 10 !== Number(fields.year))) return false;
+    if (fields.year) {
+      if (!meta.year) return false;
+      if (fields.year === "before-2000") {
+        if (meta.year >= 2000) return false;
+      } else if (fields.year === "2000-plus") {
+        if (meta.year < 2000) return false;
+      } else if (fields.year === "2015-plus") {
+        if (meta.year < 2015) return false;
+      } else if (Math.floor(meta.year / 10) * 10 !== Number(fields.year)) return false;
+    }
     if (fields.language && meta.originalLanguage !== fields.language) return false;
     if (fields.country && !meta.countries.includes(fields.country)) return false;
     if (fields.rating && (meta.avgRating ?? 0) < Number(fields.rating)) return false;
     return true;
-  });
-  const filtered = metadataMatches.filter((r) => {
-    if (filter === "both") return r.inA && r.inB;
-    if (filter === "watchlist") return r.source === "watchlist";
-    if (filter === "discover") return r.source === "discover";
-    return true;
-  });
-  const ordered = orderRecommendations(filtered, sort);
+  }), [recs, mood, audience, fields]);
 
-  const counts = {
-    all: metadataMatches.length,
-    both: metadataMatches.filter((r) => r.inA && r.inB).length,
-    watchlist: metadataMatches.filter((r) => r.source === "watchlist").length,
-    discover: metadataMatches.filter((r) => r.source === "discover").length,
-  };
+  const counts = useMemo(() => {
+    let both = 0;
+    let watchlist = 0;
+    let discover = 0;
+    for (const r of metadataMatches) {
+      if (r.inA && r.inB) both++;
+      if (r.source === "watchlist") watchlist++;
+      else if (r.source === "discover") discover++;
+    }
+    return { all: metadataMatches.length, both, watchlist, discover };
+  }, [metadataMatches]);
 
+  const ordered = useMemo(() => {
+    const filtered = filter === "all"
+      ? metadataMatches
+      : metadataMatches.filter((r) => {
+        if (filter === "both") return r.inA && r.inB;
+        if (filter === "watchlist") return r.source === "watchlist";
+        return r.source === "discover";
+      });
+    return orderRecommendations(filtered, sort);
+  }, [metadataMatches, filter, sort]);
+
+  const yearChoices: [string, string][] = [
+    ["before-2000", "2000 öncesi (Klasikler)"],
+    ["2000-plus", "2000 ve sonrası"],
+    ["2015-plus", "2015 ve sonrası"],
+    ...decades.map((value): [string, string] => [String(value), value + "–" + (value + 9)]),
+  ];
   const selects: { key: keyof typeof fields; label: string; choices: [string, string][] }[] = [
     { key: "genre", label: "Tür", choices: genres.map((value) => [value, value]) },
-    { key: "year", label: "Çıkış dönemi", choices: decades.map((value) => [String(value), value + "–" + (value + 9)]) },
-    { key: "language", label: "Orijinal dil", choices: languages.map((value) => [value, languageNames.of(value) ?? value]) },
+    { key: "year", label: "Çıkış dönemi", choices: yearChoices },
+    { key: "language", label: "Orijinal dil", choices: languages.map((value) => [value, LANGUAGE_NAMES.of(value) ?? value]) },
     { key: "country", label: "Yapım ülkesi", choices: countries.map((value) => [value, value]) },
-    { key: "rating", label: "En düşük ortalama puan", choices: [["3", "3 / 5"], ["3.5", "3,5 / 5"], ["4", "4 / 5"]] },
+    { key: "rating", label: "En düşük ortalama puan", choices: [["3.5", "3,5+ / 5"], ["3.8", "3,8+ / 5"], ["4", "4,0+ / 5"]] },
   ];
   const changeFilter = (key: keyof typeof fields, value: string) => {
     setFields((previous) => ({ ...previous, [key]: value }));
@@ -333,7 +373,9 @@ export function Recommendations({
     setSort("balanced");
     setShown(RECOMMENDATION_PAGE_SIZE);
   };
-  const hasMetadataFilters = Object.values(fields).some(Boolean);
+  const hasMetadataFilters = Boolean(fields.genre || fields.year || fields.language || fields.country || fields.rating);
+  const hasAnyFilter = Boolean(mood || audience || fields.runtime || hasMetadataFilters || filter !== "all" || sort !== "balanced");
+  const audienceHint = AUDIENCE_HINT;
   const inputClass = "min-w-0 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-foreground";
 
   return (
@@ -384,13 +426,13 @@ export function Recommendations({
           </label>
           <label className="grid gap-1 text-sm text-muted">
             Zaman
-            <select className={inputClass} value={["", "90", "120", "150"].includes(fields.runtime) ? fields.runtime : "custom"}
+            <select className={inputClass} value={fields.runtime}
               onChange={(event) => changeFilter("runtime", event.target.value)}>
               <option value="">Süre sınırı yok</option>
               <option value="90">En fazla 90 dk</option>
+              <option value="100">En fazla 100 dk</option>
               <option value="120">En fazla 2 saat</option>
               <option value="150">En fazla 2,5 saat</option>
-              {fields.runtime && !["90", "120", "150"].includes(fields.runtime) && <option value="custom" disabled>{fields.runtime} dk</option>}
             </select>
           </label>
           <label className="grid gap-1 text-sm text-muted">
@@ -400,17 +442,19 @@ export function Recommendations({
             </select>
           </label>
         </div>
-        {audience && <p className="text-xs text-muted">Niş: 1–299 oy · Orta kitle: 300–1.499 oy · Popüler: 1.500 ve üzeri oy. Oy sayısı bilinmeyenler bu filtreye girmez.</p>}
+        {audience && <p className="text-xs text-muted">{audienceHint}. Oy sayısı bilinmeyenler bu filtreye girmez.</p>}
+        {hasAnyFilter && (
+          <div className="flex justify-end">
+            <button type="button" className="text-xs font-medium text-muted underline hover:text-foreground" onClick={clearFilters}>
+              Filtreleri temizle
+            </button>
+          </div>
+        )}
       </div>
 
       <details className="card py-3">
         <summary className="cursor-pointer text-sm font-semibold marker:text-lbgreen">Film filtreleri{hasMetadataFilters ? " · Etkin" : ""}</summary>
         <fieldset className="mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Film filtreleri">
-          <label className="grid gap-1 text-sm text-muted">
-            En fazla süre (dk)
-            <input className={inputClass} type="number" min="1" step="1" inputMode="numeric" placeholder="Örn. 90"
-              value={fields.runtime} onChange={(event) => changeFilter("runtime", event.target.value)} />
-          </label>
           {selects.map(({ key, label, choices }) => (
             <label key={key} className="grid gap-1 text-sm text-muted">
               {label}
@@ -420,10 +464,6 @@ export function Recommendations({
               </select>
             </label>
           ))}
-          <button type="button" className="justify-self-start text-sm text-muted underline hover:text-foreground"
-            onClick={clearFilters}>
-            Filtreleri temizle
-          </button>
         </fieldset>
       </details>
       <div className="flex flex-wrap gap-2 text-xs">
@@ -465,14 +505,16 @@ export function Recommendations({
       <div className="flex flex-col gap-3">
         {ordered.slice(0, shown).map((r, i) => {
           const isPick = ai?.pick === r.meta.key;
-          const reach = AUDIENCES.find(({ id }) => id === audienceOf(r.meta.voteCount));
+          const aud = audienceOf(r.meta.voteCount);
+          const reach = aud ? AUDIENCE_BY_ID.get(aud) : undefined;
           const moods = moodsFor(r.meta);
+          const ratingSources = formatRatingSources(r.meta.ratings);
           return (
             <article key={r.meta.key} className={`card movie-card flex gap-3 sm:gap-5 ${i === 0 ? "movie-card-featured" : ""}`}>
               <a href={r.meta.url} target="_blank" rel="noreferrer" className="movie-poster block w-20 shrink-0 self-start overflow-hidden rounded-lg border border-line bg-background sm:w-32">
                 {r.meta.poster ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={r.meta.poster} alt={r.meta.name} loading={i === 0 ? "eager" : "lazy"} className="aspect-[2/3] w-full object-cover" />
+                  <img src={r.meta.poster} alt={r.meta.name} loading={i === 0 ? "eager" : "lazy"} decoding="async" className="aspect-[2/3] w-full object-cover" />
                 ) : (
                   <div className="flex aspect-[2/3] items-center justify-center rounded-lg bg-panel-2 p-2 text-center text-xs">{r.meta.name}</div>
                 )}
@@ -493,6 +535,11 @@ export function Recommendations({
                       >
                         {r.inA && r.inB ? "Ortak Watchlist" : r.source === "watchlist" ? "Watchlist" : "Yeni Keşif"}
                       </span>
+                      {r.bridge && (
+                        <span className="rounded bg-lbgreen/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-lbgreen">
+                          Köprü film
+                        </span>
+                      )}
                     </div>
                     <h3 className="text-lg font-bold tracking-tight text-white sm:text-xl">
                       <a href={r.meta.url} target="_blank" rel="noreferrer" className="hover:underline">
@@ -505,6 +552,19 @@ export function Recommendations({
                       r.meta.runtime && `${r.meta.runtime} dk`,
                       r.meta.avgRating && star(r.meta.avgRating),
                     ].filter(Boolean).join(" · ")}</div>
+                    {(ratingSources.length >= 2 || ratingSources.some((s) => s.id !== "tmdb")) && (
+                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-muted">
+                        {ratingSources.map((src) => (
+                          <span
+                            key={src.id}
+                            title={src.title}
+                            className="rounded border border-line bg-panel-2/80 px-1.5 py-0.5 font-mono text-foreground/90"
+                          >
+                            <span className="text-muted">{src.label}</span> {src.value}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-right">
                     {!r.detailsUnavailable && <div aria-label="Öneri skoru" className="rounded-lg border border-lbgreen/30 bg-lbgreen/10 px-2.5 py-1 text-lg font-bold text-lbgreen">{r.score}</div>}
@@ -537,8 +597,8 @@ export function Recommendations({
 
                 <div className="flex flex-wrap gap-1.5">
                   {reach && <span className="chip" title={r.meta.voteCount?.toLocaleString("tr-TR") + " oy"}>{reach.label}</span>}
-                  {mood && <span className="chip">{MOODS.find(({ id }) => mood === id)?.label}</span>}
-                  {!mood && moods.length > 0 && <span className="chip">{MOODS.find(({ id }) => moods[0] === id)?.label}</span>}
+                  {mood && <span className="chip">{MOOD_BY_ID.get(mood)?.label}</span>}
+                  {!mood && moods.length > 0 && <span className="chip">{MOOD_BY_ID.get(moods[0])?.label}</span>}
                   {r.meta.genres.slice(0, 4).map((g) => (
                     <span key={g} className="chip">
                       {g}
