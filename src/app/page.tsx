@@ -9,6 +9,7 @@ import {
   buildDiscoveryPayload,
   buildProfile,
   compare,
+  DEPTH_LIMITS,
   pickProfileFilms,
   profileSummary,
   recommend,
@@ -18,8 +19,22 @@ import {
   type Profile,
   type Recommendation,
 } from "@/lib/analysis";
+import {
+  recommendV2,
+  type CoupleStrategy,
+  type EngineVersion,
+  type FeedbackEntry,
+  type FeedbackTagId,
+} from "@/lib/engine/index";
 import { importLetterboxdFiles } from "@/lib/exportImport";
-import { includeSharedHistory, matchesWatchedFilm, withHistoryMetadata, type WatchedTogether } from "@/lib/history";
+import {
+  collectEngineFeedback,
+  includeSharedHistory,
+  isSharedLoveFilm,
+  matchesWatchedFilm,
+  withHistoryMetadata,
+  type WatchedTogether,
+} from "@/lib/history";
 import type { SeedHitInfo } from "@/lib/tmdb";
 import type { FilmLookup, FilmMeta, UserData } from "@/lib/types";
 
@@ -36,6 +51,13 @@ interface AnalysisData {
   metas: Map<string, FilmMeta>;
   discoveries: Candidate[];
   warning?: string;
+  cached?: {
+    history: WatchedTogether[];
+    dismissed: FeedbackEntry[];
+    engineVersion: EngineVersion;
+    strategy: CoupleStrategy;
+    result: Result;
+  };
 }
 
 function analyzeProfiles(users: [UserData, UserData], metas: Map<string, FilmMeta>, history: WatchedTogether[]) {
@@ -43,14 +65,97 @@ function analyzeProfiles(users: [UserData, UserData], metas: Map<string, FilmMet
   const [a, b] = users.map((user) => includeSharedHistory(user, history, metadata));
   const pa = buildProfile(a, metadata);
   const pb = buildProfile(b, metadata);
-  return { a, b, pa, pb, compat: compare(a, b, pa, pb), metadata };
+  return { a, b, pa, pb, compat: compare(a, b, pa, pb, metadata), metadata };
 }
 
-function evaluate(data: AnalysisData, history: WatchedTogether[]): Result {
+function evaluate(
+  data: AnalysisData,
+  history: WatchedTogether[],
+  dismissed: FeedbackEntry[],
+  engineVersion: EngineVersion,
+  strategy: CoupleStrategy,
+): Result {
   const { a, b, pa, pb, compat, metadata } = analyzeProfiles(data.users, data.metas, history);
-  const candidates = [...buildCandidates(a, b, data.depth), ...data.discoveries]
-    .filter(({ ref }) => !history.some((film) => matchesWatchedFilm(film, metadata.get(ref.key) ?? ref)));
-  return { profiles: [pa, pb], compat, recs: recommend(candidates, metadata, pa, pb), warning: data.warning };
+  const watchedTmdbIds = new Set<number>();
+  for (const f of a.watched) {
+    const id = metadata.get(f.key)?.tmdbId;
+    if (id !== undefined) watchedTmdbIds.add(id);
+  }
+  for (const f of b.watched) {
+    const id = metadata.get(f.key)?.tmdbId;
+    if (id !== undefined) watchedTmdbIds.add(id);
+  }
+  for (const h of history) {
+    if (h.tmdbId !== undefined) watchedTmdbIds.add(h.tmdbId);
+  }
+  const dismissedKeys = new Set(dismissed.map((d) => d.key));
+  const historyKeys = new Set(history.map((h) => h.key));
+  const historyTmdbIds = new Set(history.map((h) => h.tmdbId).filter((x): x is number => x !== undefined));
+  const candidates = [...buildCandidates(a, b, data.depth), ...data.discoveries].filter(({ ref }) => {
+    if (dismissedKeys.has(ref.key) || historyKeys.has(ref.key)) return false;
+    const tmdbId = metadata.get(ref.key)?.tmdbId;
+    return tmdbId === undefined || !historyTmdbIds.has(tmdbId);
+  });
+  const recs = engineVersion === "v2"
+    ? recommendV2(a, b, candidates, metadata, {
+        excludeTmdbIds: watchedTmdbIds,
+        strategy,
+        feedback: collectEngineFeedback(history, dismissed),
+      }).recs
+    : recommend(candidates, metadata, pa, pb, watchedTmdbIds);
+  return { profiles: [pa, pb], compat, recs, warning: data.warning };
+}
+
+async function fetchDiscoveries(
+  users: [UserData, UserData],
+  metas: Map<string, FilmMeta>,
+  depth: Depth,
+  currentHistory: WatchedTogether[],
+  signal?: AbortSignal,
+): Promise<{ discoveries: Candidate[]; films: FilmMeta[]; enabled: boolean }> {
+  const profiles = analyzeProfiles(users, metas, currentHistory);
+  const candidates = buildCandidates(profiles.a, profiles.b, depth);
+  const discPayload = buildDiscoveryPayload(
+    profiles.a,
+    profiles.b,
+    profiles.pa,
+    profiles.pb,
+    profiles.compat,
+    profiles.metadata,
+  );
+  for (const { ref } of candidates) {
+    discPayload.excludeKeys.push(ref.key);
+    const tmdbId = profiles.metadata.get(ref.key)?.tmdbId;
+    if (tmdbId) discPayload.excludeTmdbIds.push(tmdbId);
+  }
+  const lovedKeys = [...new Set([
+    ...profiles.pa.favorites.slice(0, 8).map((f) => f.meta.key),
+    ...profiles.pb.favorites.slice(0, 8).map((f) => f.meta.key),
+  ])];
+  const dislikedKeys = [...new Set(
+    [...profiles.a.watched, ...profiles.b.watched]
+      .filter((f) => f.rating !== undefined && f.rating <= 2.5)
+      .sort((x, y) => (x.rating ?? 2.5) - (y.rating ?? 2.5))
+      .slice(0, 14)
+      .map((f) => f.key),
+  )];
+  const dRes = await fetch("/api/discover", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...discPayload, lovedKeys, dislikedKeys }),
+  });
+  if (!dRes.ok) throw new Error("Keşif isteği başarısız.");
+  const dData = (await dRes.json()) as { films?: FilmMeta[]; seedMap?: Record<string, SeedHitInfo>; enabled?: boolean };
+  const films = dData.films ?? [];
+  const discoveries: Candidate[] = films.map((m) => ({
+    ref: { key: m.key, name: m.name, year: m.year, slug: m.slug },
+    inA: false,
+    inB: false,
+    source: "discover",
+    seedInfo: dData.seedMap?.[m.key],
+  }));
+  return { discoveries, films, enabled: dData.enabled !== false };
 }
 
 function createProfileId(): string {
@@ -62,6 +167,24 @@ function profilePairKey(a?: UserData | null, b?: UserData | null) {
   return a?.profileId && b?.profileId
     ? "next-movie:watched-together:" + JSON.stringify([a.profileId, b.profileId].sort())
     : null;
+}
+
+function feedbackKeyFor(historyKey: string | null) {
+  return historyKey ? historyKey.replace("next-movie:watched-together:", "next-movie:feedback:") : null;
+}
+
+function readFeedback(key: string): FeedbackEntry[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(value)) {
+      return value.filter((item): item is FeedbackEntry =>
+        Boolean(item && typeof item.key === "string" && typeof item.name === "string" && typeof item.kind === "string"),
+      );
+    }
+  } catch {
+    return [];
+  }
+  return [];
 }
 
 function restorePerson(person: PersonInputState, saved: UserData | null) {
@@ -118,11 +241,16 @@ export default function Home() {
   const [analysisData, setAnalysisData] = useState<AnalysisData | null>(null);
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [history, setHistory] = useState<WatchedTogether[]>([]);
+  const [dismissed, setDismissed] = useState<FeedbackEntry[]>([]);
+  const [engineVersion, setEngineVersion] = useState<EngineVersion>("v2");
+  const [strategy, setStrategy] = useState<CoupleStrategy>("least_misery");
   const [historyError, setHistoryError] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
   const [ai, setAi] = useState<AiResult | null>(null);
   const [aiState, setAiState] = useState<"idle" | "loading" | "error">("idle");
+  const [discoverRefreshing, setDiscoverRefreshing] = useState(false);
   const aiRequest = useRef<AbortController | null>(null);
+  const discoverRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     fetch("/api/explain")
@@ -139,19 +267,26 @@ export default function Home() {
           const key = profilePairKey(saved[0], saved[1]);
           setHistoryKey(key);
           setHistory(key ? readHistory(key) : []);
+          const fbKey = feedbackKeyFor(key);
+          setDismissed(fbKey ? readFeedback(fbKey) : []);
         });
       }
     } catch {
       /* bozuk localStorage verisini yoksay */
     }
-    return () => aiRequest.current?.abort();
+    return () => {
+      aiRequest.current?.abort();
+      discoverRequest.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
     if (!historyKey) return;
+    const fbKey = feedbackKeyFor(historyKey);
     const sync = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== historyKey) return;
+      if (event.key !== null && event.key !== historyKey && event.key !== fbKey) return;
       setHistory(readHistory(historyKey));
+      if (fbKey) setDismissed(readFeedback(fbKey));
       aiRequest.current?.abort();
       setAi(null);
       setAiState("idle");
@@ -166,15 +301,66 @@ export default function Home() {
     setAiState("idle");
   }
 
-  function updateHistory(key: string, change: (existing: WatchedTogether[]) => WatchedTogether[]) {
+  function updateHistory(
+    key: string,
+    change: (existing: WatchedTogether[]) => WatchedTogether[],
+  ): { previous: WatchedTogether[]; next: WatchedTogether[] } | null {
     try {
-      const next = change(readHistory(key));
+      const previous = readHistory(key);
+      const next = change(previous);
       localStorage.setItem(key, JSON.stringify(next));
       setHistory(next);
       setHistoryError(false);
       resetAi();
+      return { previous, next };
     } catch {
       setHistoryError(true);
+      return null;
+    }
+  }
+
+  function updateDismissed(
+    hKey: string,
+    change: (existing: FeedbackEntry[]) => FeedbackEntry[],
+  ) {
+    const fbKey = feedbackKeyFor(hKey);
+    if (!fbKey) return;
+    try {
+      const next = change(readFeedback(fbKey));
+      localStorage.setItem(fbKey, JSON.stringify(next));
+      setDismissed(next);
+      resetAi();
+    } catch {
+      /* localStorage hatasinda sessizce gec */
+    }
+  }
+
+  async function refreshDiscoveries(currentData: AnalysisData, nextHistory: WatchedTogether[]) {
+    discoverRequest.current?.abort();
+    const controller = new AbortController();
+    discoverRequest.current = controller;
+    setDiscoverRefreshing(true);
+    try {
+      const { discoveries, films, enabled } = await fetchDiscoveries(
+        currentData.users,
+        currentData.metas,
+        currentData.depth,
+        nextHistory,
+        controller.signal,
+      );
+      if (controller.signal.aborted || !enabled) return;
+      setAnalysisData((prev) => {
+        if (!prev) return prev;
+        const nextMetas = new Map(prev.metas);
+        for (const m of films) {
+          if (!nextMetas.has(m.key)) nextMetas.set(m.key, m);
+        }
+        return { ...prev, metas: nextMetas, discoveries, cached: undefined };
+      });
+    } catch {
+      /* Arka plan keşif yenileme iptali veya ağ hatasını sessizce geç */
+    } finally {
+      if (discoverRequest.current === controller) setDiscoverRefreshing(false);
     }
   }
 
@@ -220,6 +406,8 @@ export default function Home() {
   }
 
   async function run() {
+    discoverRequest.current?.abort();
+    setDiscoverRefreshing(false);
     setBusy(true);
     setError(null);
     setAnalysisData(null);
@@ -236,6 +424,9 @@ export default function Home() {
       setHistoryKey(key);
       const currentHistory = readHistory(key);
       setHistory(currentHistory);
+      const fbKey = feedbackKeyFor(key);
+      const currentDismissed = fbKey ? readFeedback(fbKey) : [];
+      setDismissed(currentDismissed);
       setHistoryError(false);
       if (a.label === b.label) b.label = `${b.label} (2)`;
 
@@ -286,49 +477,31 @@ export default function Home() {
 
       setStep("Zevk profilleri çıkarılıyor…");
       setProgress(0.82);
-      const profiles = analyzeProfiles([a, b], metas, readHistory(key));
       const discoveries: Candidate[] = [];
-      const discPayload = buildDiscoveryPayload(profiles.a, profiles.b, profiles.pa, profiles.pb, profiles.compat, profiles.metadata);
-      for (const { ref } of candidates) {
-        discPayload.excludeKeys.push(ref.key);
-        const tmdbId = profiles.metadata.get(ref.key)?.tmdbId;
-        if (tmdbId) discPayload.excludeTmdbIds.push(tmdbId);
-      }
       setStep("Yeni filmler keşfediliyor…");
       setProgress(0.9);
       try {
-        const dRes = await fetch("/api/discover", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(discPayload),
-        });
-        if (!dRes.ok) throw new Error("Keşif isteği başarısız.");
-        const dData = (await dRes.json()) as { films?: FilmMeta[]; seedMap?: Record<string, SeedHitInfo>; enabled?: boolean };
-        if (dData.enabled === false) {
+        const dRes = await fetchDiscoveries([a, b], metas, depth, readHistory(key));
+        if (!dRes.enabled) {
           warning = [warning, "Yeni film keşfi için TMDB bağlantısı gerekli. İzleme listelerinizden öneriler gösteriliyor."].filter(Boolean).join(" ");
         }
-        for (const m of dData.films ?? []) {
+        for (const m of dRes.films) {
           if (!metas.has(m.key)) metas.set(m.key, m);
-          discoveries.push({
-            ref: { key: m.key, name: m.name, year: m.year, slug: m.slug },
-            inA: false,
-            inB: false,
-            source: "discover",
-            seedInfo: dData.seedMap?.[m.key],
-          });
         }
+        discoveries.push(...dRes.discoveries);
       } catch {
         warning = [warning, "Yeni keşifler alınamadı. İzleme listelerinizle analiz tamamlandı."].filter(Boolean).join(" ");
       }
 
-      const data = { users: [a, b] as [UserData, UserData], depth, metas, discoveries, warning };
       const latestHistory = readHistory(key);
+      const data: AnalysisData = { users: [a, b], depth, metas, discoveries, warning };
+      if (aiEnabled) {
+        const initialResult = evaluate(data, latestHistory, currentDismissed, engineVersion, strategy);
+        data.cached = { history: latestHistory, dismissed: currentDismissed, engineVersion, strategy, result: initialResult };
+        if (initialResult.recs.length) askAi(initialResult);
+      }
       setHistory(latestHistory);
       setAnalysisData(data);
-      if (aiEnabled) {
-        const r = evaluate(data, latestHistory);
-        if (r.recs.length) askAi(r);
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -337,7 +510,14 @@ export default function Home() {
     }
   }
 
-  const result = useMemo(() => analysisData && evaluate(analysisData, history), [analysisData, history]);
+  const result = useMemo(() => {
+    if (!analysisData) return null;
+    const c = analysisData.cached;
+    if (c && c.history === history && c.dismissed === dismissed && c.engineVersion === engineVersion && c.strategy === strategy) {
+      return c.result;
+    }
+    return evaluate(analysisData, history, dismissed, engineVersion, strategy);
+  }, [analysisData, history, dismissed, engineVersion, strategy]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:gap-7 sm:px-6 sm:py-9">
@@ -368,9 +548,12 @@ export default function Home() {
               setPeople(next);
               const previous = people[idx];
               if (v.mode !== previous.mode || v.username !== previous.username || v.files !== previous.files || v.savedData !== previous.savedData) {
+                discoverRequest.current?.abort();
+                setDiscoverRefreshing(false);
                 setAnalysisData(null);
                 setHistoryKey(null);
                 setHistory([]);
+                setDismissed([]);
                 setHistoryError(false);
                 resetAi();
               }
@@ -401,6 +584,7 @@ export default function Home() {
                   type="button"
                   aria-pressed={depth === d}
                   disabled={busy}
+                  title={`${DEPTH_LIMITS[d].profile} profil filmi · ${DEPTH_LIMITS[d].candidates} izleme listesi adayı`}
                   onClick={() => setDepth(d)}
                   className={`rounded-lg px-3 py-2 text-sm font-medium ${depth === d ? "bg-panel-2 text-white shadow-sm" : "text-muted hover:text-white"}`}
                 >
@@ -408,6 +592,9 @@ export default function Home() {
                 </button>
               ))}
             </div>
+            <p className="mt-1.5 text-xs text-muted">
+              {DEPTH_LIMITS[depth].profile} izlenen film + en fazla {DEPTH_LIMITS[depth].candidates} watchlist adayı incelenir
+            </p>
           </div>
           <button
             type="button"
@@ -435,25 +622,100 @@ export default function Home() {
           history={history}
           people={people.map((p) => ({ id: p.savedData?.profileId, label: p.label }))}
           error={historyError}
-          onRate={(key, profileId, rating) => updateHistory(historyKey, (existing) => existing.map((film) => {
-            if (film.key !== key) return film;
-            const ratings = { ...film.ratings };
-            if (rating === undefined) delete ratings[profileId];
-            else ratings[profileId] = rating;
-            return { ...film, ratings };
-          }))}
-          onRemove={(key) => updateHistory(historyKey, (existing) => existing.filter((film) => film.key !== key))}
+          onAdd={(film) => {
+            updateHistory(historyKey, (existing) =>
+              existing.some((item) => matchesWatchedFilm(item, { key: film.key, tmdbId: film.tmdbId }))
+                ? existing
+                : [
+                    {
+                      key: film.key,
+                      tmdbId: film.tmdbId,
+                      name: film.name,
+                      year: film.year,
+                      markedAt: new Date().toISOString(),
+                      meta: film.meta,
+                    },
+                    ...existing,
+                  ],
+            );
+            if (film.meta) {
+              const meta = film.meta;
+              setAnalysisData((prev) => {
+                if (!prev) return prev;
+                const nextMetas = new Map(prev.metas);
+                nextMetas.set(meta.key, meta);
+                return { ...prev, metas: nextMetas, cached: undefined };
+              });
+            }
+          }}
+          onRate={(key, profileId, rating) => {
+            const res = updateHistory(historyKey, (existing) => existing.map((film) => {
+              if (film.key !== key) return film;
+              const ratings = { ...film.ratings };
+              if (rating === undefined) delete ratings[profileId];
+              else ratings[profileId] = rating;
+              return { ...film, ratings };
+            }));
+            if (analysisData && res) {
+              const prevFilm = res.previous.find((f) => f.key === key);
+              const nextFilm = res.next.find((f) => f.key === key);
+              if ((prevFilm && isSharedLoveFilm(prevFilm)) || (nextFilm && isSharedLoveFilm(nextFilm))) {
+                void refreshDiscoveries(analysisData, res.next);
+              }
+            }
+          }}
+          onToggleTag={(key, tag: FeedbackTagId) => {
+            updateHistory(historyKey, (existing) => existing.map((film) => {
+              if (film.key !== key) return film;
+              const prev = film.feedbackTags ?? [];
+              const nextTags = prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag];
+              return { ...film, feedbackTags: nextTags.length ? nextTags : undefined };
+            }));
+          }}
+          onRemove={(key) => {
+            const res = updateHistory(historyKey, (existing) => existing.filter((film) => film.key !== key));
+            if (analysisData && res) {
+              const removed = res.previous.find((f) => f.key === key);
+              if (removed && isSharedLoveFilm(removed)) {
+                void refreshDiscoveries(analysisData, res.next);
+              }
+            }
+          }}
         />
       )}
 
       {result && historyKey && (
         <div className="movie-results flex flex-col gap-5 sm:gap-7">
           {result.warning && <p className="rounded-lg border border-lborange/50 bg-lborange/10 px-4 py-2 text-sm text-lborange">{result.warning}</p>}
+          {discoverRefreshing && (
+            <p role="status" className="rounded-lg border border-lbgreen/40 bg-lbgreen/10 px-4 py-2 text-sm text-lbgreen">
+              Ortak puanlarınıza göre yeni keşifler güncelleniyor…
+            </p>
+          )}
           <Recommendations
             recs={result.recs}
             onWatched={(meta) => updateHistory(historyKey, (existing) => existing.some((film) => matchesWatchedFilm(film, meta)) ? existing : [{
               key: meta.key, tmdbId: meta.tmdbId, name: meta.name, year: meta.year, markedAt: new Date().toISOString(), meta: analysisData?.metas.get(meta.key),
             }, ...existing])}
+            onDismiss={(meta, tags) => updateDismissed(historyKey, (existing) => [
+              {
+                key: meta.key,
+                tmdbId: meta.tmdbId,
+                name: meta.name,
+                year: meta.year,
+                kind: "dismissed",
+                tags: tags.length ? tags : undefined,
+                createdAt: new Date().toISOString(),
+              },
+              ...existing.filter((item) => item.key !== meta.key),
+            ])}
+            dismissed={dismissed}
+            onUndoDismiss={(key) => updateDismissed(historyKey, (existing) => existing.filter((item) => item.key !== key))}
+            onClearDismissed={() => updateDismissed(historyKey, () => [])}
+            engineVersion={engineVersion}
+            onEngineVersionChange={(v) => { setEngineVersion(v); resetAi(); }}
+            strategy={strategy}
+            onStrategyChange={(s) => { setStrategy(s); resetAi(); }}
             a={result.profiles[0].label}
             b={result.profiles[1].label}
             ai={ai}

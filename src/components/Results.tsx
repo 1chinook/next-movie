@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
+import { FEEDBACK_TAGS, type CoupleStrategy, type EngineVersion, type FeedbackEntry, type FeedbackTagId } from "@/lib/engine/index";
 import { AUDIENCES, MOODS, audienceOf, moodsFor, type Audience, type Mood } from "@/lib/moviePreferences";
 import { formatRatingSources } from "@/lib/ratings";
 import { orderRecommendations, RECOMMENDATION_PAGE_SIZE, SORTS, type RecommendationSort } from "@/lib/recommendationOrder";
@@ -14,8 +15,9 @@ const AUDIENCE_HINT = AUDIENCES.map((item) => ("max" in item
   ? `${item.label}: ${item.min.toLocaleString("tr-TR")}–${item.max.toLocaleString("tr-TR")} oy`
   : `${item.label}: ${item.min.toLocaleString("tr-TR")} ve üzeri oy`)).join(" · ");
 
-function uniqueSorted(values: string[], selected: string) {
-  return [...new Set([...values, selected].filter(Boolean))].sort((x, y) => x.localeCompare(y, "tr"));
+function withSelected(base: string[], selected: string) {
+  if (!selected || base.includes(selected)) return base;
+  return [...base, selected].sort((x, y) => x.localeCompare(y, "tr"));
 }
 
 export interface AiResult {
@@ -274,6 +276,14 @@ export function Recommendations({
   aiEnabled,
   onAskAi,
   onWatched,
+  onDismiss,
+  dismissed = [],
+  onUndoDismiss,
+  onClearDismissed,
+  engineVersion = "v2",
+  onEngineVersionChange,
+  strategy = "least_misery",
+  onStrategyChange,
 }: {
   recs: Recommendation[];
   a: string;
@@ -283,8 +293,18 @@ export function Recommendations({
   aiEnabled: boolean;
   onAskAi: (visible: Recommendation[]) => void;
   onWatched: (meta: Recommendation["meta"]) => void;
+  onDismiss?: (meta: Recommendation["meta"], tags: FeedbackTagId[]) => void;
+  dismissed?: FeedbackEntry[];
+  onUndoDismiss?: (key: string) => void;
+  onClearDismissed?: () => void;
+  engineVersion?: EngineVersion;
+  onEngineVersionChange?: (v: EngineVersion) => void;
+  strategy?: CoupleStrategy;
+  onStrategyChange?: (s: CoupleStrategy) => void;
 }) {
   const [shown, setShown] = useState(RECOMMENDATION_PAGE_SIZE);
+  const [dismissingKey, setDismissingKey] = useState<string | null>(null);
+  const [draftTags, setDraftTags] = useState<FeedbackTagId[]>([]);
   const initialFields = { runtime: "", genre: "", year: "", language: "", country: "", rating: "" };
   const [fields, setFields] = useState(initialFields);
   const [mood, setMood] = useState<Mood | "">("");
@@ -292,21 +312,53 @@ export function Recommendations({
   const [sort, setSort] = useState<RecommendationSort>("balanced");
   const [filter, setFilter] = useState<"all" | "both" | "watchlist" | "discover">("all");
 
-  const genres = useMemo(() => uniqueSorted(recs.flatMap((r) => r.meta.genres), fields.genre), [recs, fields.genre]);
-  const countries = useMemo(() => uniqueSorted(recs.flatMap((r) => r.meta.countries), fields.country), [recs, fields.country]);
-  const languages = useMemo(
-    () => uniqueSorted(recs.flatMap((r) => r.meta.originalLanguage && /^[a-z]{2,3}$/i.test(r.meta.originalLanguage) ? [r.meta.originalLanguage] : []), fields.language),
-    [recs, fields.language],
-  );
-  const decades = useMemo(
-    () => uniqueSorted(recs.flatMap((r) => r.meta.year ? [String(Math.floor(r.meta.year / 10) * 10)] : []), fields.year).map(Number).sort((x, y) => y - x),
-    [recs, fields.year],
-  );
+  const recIndex = useMemo(() => {
+    const genreSet = new Set<string>();
+    const countrySet = new Set<string>();
+    const languageSet = new Set<string>();
+    const decadeSet = new Set<number>();
+    const cardMeta = new Map<string, {
+      reach: (typeof AUDIENCES)[number] | undefined;
+      moods: Mood[];
+      ratingSources: ReturnType<typeof formatRatingSources>;
+    }>();
+
+    for (const { meta } of recs) {
+      for (const g of meta.genres) if (g) genreSet.add(g);
+      for (const c of meta.countries) if (c) countrySet.add(c);
+      if (meta.originalLanguage && /^[a-z]{2,3}$/i.test(meta.originalLanguage)) languageSet.add(meta.originalLanguage);
+      if (meta.year) decadeSet.add(Math.floor(meta.year / 10) * 10);
+      const aud = audienceOf(meta.voteCount);
+      cardMeta.set(meta.key, {
+        reach: aud ? AUDIENCE_BY_ID.get(aud) : undefined,
+        moods: moodsFor(meta),
+        ratingSources: formatRatingSources(meta.ratings),
+      });
+    }
+
+    return {
+      genres: [...genreSet].sort((x, y) => x.localeCompare(y, "tr")),
+      countries: [...countrySet].sort((x, y) => x.localeCompare(y, "tr")),
+      languages: [...languageSet].sort((x, y) => x.localeCompare(y, "tr")),
+      decades: [...decadeSet].sort((x, y) => y - x),
+      cardMeta,
+    };
+  }, [recs]);
+
+  const genres = useMemo(() => withSelected(recIndex.genres, fields.genre), [recIndex.genres, fields.genre]);
+  const countries = useMemo(() => withSelected(recIndex.countries, fields.country), [recIndex.countries, fields.country]);
+  const languages = useMemo(() => withSelected(recIndex.languages, fields.language), [recIndex.languages, fields.language]);
+  const decades = useMemo(() => {
+    const selectedNum = /^\d{4}$/.test(fields.year) ? Number(fields.year) : NaN;
+    if (!Number.isFinite(selectedNum) || recIndex.decades.includes(selectedNum)) return recIndex.decades;
+    return [...recIndex.decades, selectedNum].sort((x, y) => y - x);
+  }, [recIndex.decades, fields.year]);
   const aiText = useMemo(() => new Map((ai?.items ?? []).map((i) => [i.key, i.text])), [ai]);
 
   const metadataMatches = useMemo(() => recs.filter(({ meta }) => {
-    if (mood && !moodsFor(meta).includes(mood)) return false;
-    if (audience && audienceOf(meta.voteCount) !== audience) return false;
+    const cached = recIndex.cardMeta.get(meta.key);
+    if (mood && !(cached?.moods ?? []).includes(mood)) return false;
+    if (audience && cached?.reach?.id !== audience) return false;
     if (fields.runtime && (!meta.runtime || meta.runtime > Number(fields.runtime))) return false;
     if (fields.genre && !meta.genres.includes(fields.genre)) return false;
     if (fields.year) {
@@ -323,7 +375,7 @@ export function Recommendations({
     if (fields.country && !meta.countries.includes(fields.country)) return false;
     if (fields.rating && (meta.avgRating ?? 0) < Number(fields.rating)) return false;
     return true;
-  }), [recs, mood, audience, fields]);
+  }), [recs, recIndex.cardMeta, mood, audience, fields]);
 
   const counts = useMemo(() => {
     let both = 0;
@@ -414,7 +466,7 @@ export function Recommendations({
               </button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-muted">Ruh hâli etiketleri film türlerinden tahmin edilir.</p>
+          <p className="mt-2 text-xs text-muted">Ruh hâli etiketleri film türleri ve anahtar kelimelerden tahmin edilir.</p>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm text-muted">
@@ -442,6 +494,43 @@ export function Recommendations({
             </select>
           </label>
         </div>
+        {(onStrategyChange || onEngineVersionChange) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3 text-xs text-muted">
+            {onStrategyChange && (
+              <label className="flex items-center gap-2">
+                <span>Seçim stratejisi</span>
+                <select
+                  className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs text-foreground"
+                  value={strategy}
+                  disabled={engineVersion !== "v2"}
+                  onChange={(event) => onStrategyChange(event.target.value as CoupleStrategy)}
+                >
+                  <option value="least_misery">İkimiz de memnun olalım</option>
+                  <option value="balanced">Ortalama denge</option>
+                  <option value="delight">Birinin favorisi öne çıksın</option>
+                </select>
+              </label>
+            )}
+            {onEngineVersionChange && (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-background p-0.5" role="group" aria-label="Öneri motoru sürümü">
+                {([
+                  ["v2", "Vibe Motoru (v2)"],
+                  ["v1", "Klasik (v1)"],
+                ] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={engineVersion === v}
+                    onClick={() => onEngineVersionChange(v)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${engineVersion === v ? "bg-panel-2 text-white" : "text-muted hover:text-foreground"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {audience && <p className="text-xs text-muted">{audienceHint}. Oy sayısı bilinmeyenler bu filtreye girmez.</p>}
         {hasAnyFilter && (
           <div className="flex justify-end">
@@ -492,6 +581,34 @@ export function Recommendations({
         ))}
       </div>
 
+      {dismissed.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel-2/60 px-3.5 py-2 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>İlgimizi çekmeyen {dismissed.length} film gizlendi ve zevk profiline işlendi:</span>
+            {dismissed.slice(0, 3).map((d) => (
+              <span key={d.key} className="inline-flex items-center gap-1 rounded-full border border-line bg-background px-2 py-0.5 text-foreground/90">
+                {d.name}
+                {onUndoDismiss && (
+                  <button
+                    type="button"
+                    onClick={() => onUndoDismiss(d.key)}
+                    aria-label={`${d.name} geri al`}
+                    className="ml-0.5 text-muted hover:text-lbgreen"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          {onClearDismissed && (
+            <button type="button" onClick={onClearDismissed} className="underline hover:text-foreground">
+              Tümünü geri al
+            </button>
+          )}
+        </div>
+      )}
+
       {aiState === "error" && <p className="text-sm text-lborange">Gemini yorumu alınamadı, kural tabanlı gerekçeler gösteriliyor.</p>}
       {ai?.summary && ordered.some((film) => film.meta.key === ai.pick) && <div className="card border-lbgreen/40 text-sm">✨ {ai.summary}</div>}
 
@@ -505,10 +622,10 @@ export function Recommendations({
       <div className="flex flex-col gap-3">
         {ordered.slice(0, shown).map((r, i) => {
           const isPick = ai?.pick === r.meta.key;
-          const aud = audienceOf(r.meta.voteCount);
-          const reach = aud ? AUDIENCE_BY_ID.get(aud) : undefined;
-          const moods = moodsFor(r.meta);
-          const ratingSources = formatRatingSources(r.meta.ratings);
+          const cachedCard = recIndex.cardMeta.get(r.meta.key);
+          const reach = cachedCard?.reach;
+          const moods = cachedCard?.moods ?? [];
+          const ratingSources = cachedCard?.ratingSources ?? [];
           return (
             <article key={r.meta.key} className={`card movie-card flex gap-3 sm:gap-5 ${i === 0 ? "movie-card-featured" : ""}`}>
               <a href={r.meta.url} target="_blank" rel="noreferrer" className="movie-poster block w-20 shrink-0 self-start overflow-hidden rounded-lg border border-line bg-background sm:w-32">
@@ -575,8 +692,73 @@ export function Recommendations({
                     >
                       Birlikte izledik
                     </button>
+                    {onDismiss && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (dismissingKey === r.meta.key) {
+                            setDismissingKey(null);
+                            setDraftTags([]);
+                          } else {
+                            setDismissingKey(r.meta.key);
+                            setDraftTags([]);
+                          }
+                        }}
+                        className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-muted hover:border-lborange hover:text-lborange"
+                      >
+                        İlgimizi çekmedi
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {onDismiss && dismissingKey === r.meta.key && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-lborange/40 bg-background/80 p-3 text-xs">
+                    <div className="font-medium text-foreground">Neden? (isteğe bağlı — motor bunu öğrenir)</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FEEDBACK_TAGS.map((tag) => {
+                        const selected = draftTags.includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              setDraftTags((prev) => (prev.includes(tag.id) ? prev.filter((x) => x !== tag.id) : [...prev, tag.id]))
+                            }
+                            className={`rounded-full border px-2.5 py-1 transition ${
+                              selected
+                                ? "border-lborange bg-lborange/20 text-lborange"
+                                : "border-line text-muted hover:text-foreground"
+                            }`}
+                          >
+                            {tag.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setDismissingKey(null); setDraftTags([]); }}
+                        className="px-2 py-1 text-muted hover:text-foreground"
+                      >
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDismiss(r.meta, draftTags);
+                          setDismissingKey(null);
+                          setDraftTags([]);
+                        }}
+                        className="rounded-lg bg-lborange px-3 py-1 font-semibold text-black hover:brightness-110"
+                      >
+                        Gizle ve öğren
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {r.detailsUnavailable ? <p className="text-xs text-muted">Film detayları alınamadı.</p> : <div className="grid grid-cols-2 gap-3 text-xs">
                   {[

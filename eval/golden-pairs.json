@@ -1,0 +1,267 @@
+{
+  "description": "Altin ciftler (golden pairs) regresyon seti. Her senaryo gercek film anahtarlariyla bir zevk profili ve beklenen tercih sirasini tanimlar. Kendi 15-30 filmlik ciftlerinizi buraya ekleyebilirsiniz.",
+  "scenarios": [
+    {
+      "id": "warm-inventive-modern",
+      "label": "Sicak, mizahi, modern yuksek konsept seven cift (EEAAO >> Lady Snowblood)",
+      "historyA": [
+        { "key": "everything everywhere all at once|2022", "rating": 5.0, "liked": true, "watchedDate": "2024-03-10" },
+        { "key": "the grand budapest hotel|2014", "rating": 4.5, "liked": true, "watchedDate": "2024-04-02" },
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-05-15" },
+        { "key": "knives out|2019", "rating": 4.5, "watchedDate": "2024-06-01" },
+        { "key": "amelie|2001", "rating": 4.5, "liked": true, "watchedDate": "2024-07-12" },
+        { "key": "the intouchables|2011", "rating": 4.5, "watchedDate": "2024-08-19" },
+        { "key": "green book|2018", "rating": 4.0, "watchedDate": "2024-09-04" },
+        { "key": "lady snowblood|1973", "rating": 1.5, "watchedDate": "2024-10-10" },
+        { "key": "come and see|1985", "rating": 2.0, "watchedDate": "2024-11-01" },
+        { "key": "requiem for a dream|2000", "rating": 2.0, "watchedDate": "2024-12-03" },
+        { "key": "oldboy|2003", "rating": 2.0, "watchedDate": "2025-01-11" },
+        { "key": "stalker|1979", "rating": 2.0, "watchedDate": "2025-02-02" }
+      ],
+      "historyB": [
+        { "key": "everything everywhere all at once|2022", "rating": 5.0, "liked": true, "watchedDate": "2024-03-10" },
+        { "key": "spider man into the spider verse|2018", "rating": 5.0, "liked": true, "watchedDate": "2024-04-18" },
+        { "key": "groundhog day|1993", "rating": 4.5, "watchedDate": "2024-05-22" },
+        { "key": "kung fu panda|2008", "rating": 4.5, "watchedDate": "2024-06-29" },
+        { "key": "the grand budapest hotel|2014", "rating": 4.5, "watchedDate": "2024-07-14" },
+        { "key": "puss in boots the last wish|2022", "rating": 4.5, "liked": true, "watchedDate": "2024-08-25" },
+        { "key": "lady snowblood|1973", "rating": 1.5, "watchedDate": "2024-10-10" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2024-12-03" },
+        { "key": "solaris|1972", "rating": 2.0, "watchedDate": "2025-01-19" },
+        { "key": "memories of murder|2003", "rating": 2.5, "watchedDate": "2025-02-10" }
+      ],
+      "pairs": [
+        {
+          "preferred": "hot fuzz|2007",
+          "rejected": "no country for old men|2007",
+          "reason": "Hizli, mizahi aksiyon-komedi vs kasvetli, soguk suc-gerilim"
+        },
+        {
+          "preferred": "barbie|2023",
+          "rejected": "reservoir dogs|1992",
+          "reason": "Parlak hiciv ve absurt komedi vs sert, kanli suc filmi"
+        },
+        {
+          "preferred": "glass onion a knives out mystery|2022",
+          "rejected": "kill bill vol 2|2004",
+          "reason": "Eglenceli modern gizem-komedi vs kanli intikam aksiyonu"
+        },
+        {
+          "preferred": "frances ha|2012",
+          "rejected": "seven samurai|1954",
+          "reason": "Modern, sicak karakter komedisi vs 1950'ler epik/ciddi samuray filmi"
+        },
+        {
+          "preferred": "back to the future part iii|1990",
+          "rejected": "once upon a time in america|1984",
+          "reason": "Aydinlik, eglenceli bilim-kurgu macera vs agir, uzun, kasvetli suc epigi"
+        }
+      ]
+    },
+    {
+      "id": "bleak-slow-auteur",
+      "label": "Kasvetli, agir tempolu, felsefi / karanlik sinema seven cift (ters kontrol)",
+      "historyA": [
+        { "key": "stalker|1979", "rating": 5.0, "liked": true, "watchedDate": "2024-03-01" },
+        { "key": "solaris|1972", "rating": 5.0, "liked": true, "watchedDate": "2024-04-01" },
+        { "key": "come and see|1985", "rating": 5.0, "liked": true, "watchedDate": "2024-05-01" },
+        { "key": "no country for old men|2007", "rating": 4.5, "watchedDate": "2024-06-01" },
+        { "key": "memories of murder|2003", "rating": 4.5, "watchedDate": "2024-07-01" },
+        { "key": "lady snowblood|1973", "rating": 4.5, "watchedDate": "2024-08-01" },
+        { "key": "requiem for a dream|2000", "rating": 4.5, "watchedDate": "2024-09-01" },
+        { "key": "barbie|2023", "rating": 1.5, "watchedDate": "2024-10-01" },
+        { "key": "kung fu panda|2008", "rating": 2.0, "watchedDate": "2024-11-01" },
+        { "key": "cars|2006", "rating": 1.5, "watchedDate": "2024-12-01" },
+        { "key": "puss in boots the last wish|2022", "rating": 2.0, "watchedDate": "2025-01-01" }
+      ],
+      "historyB": [
+        { "key": "stalker|1979", "rating": 4.5, "liked": true, "watchedDate": "2024-03-01" },
+        { "key": "oldboy|2003", "rating": 5.0, "liked": true, "watchedDate": "2024-04-01" },
+        { "key": "memories of murder|2003", "rating": 5.0, "watchedDate": "2024-05-01" },
+        { "key": "the godfather|1972", "rating": 5.0, "watchedDate": "2024-06-01" },
+        { "key": "lady snowblood|1973", "rating": 4.5, "watchedDate": "2024-08-01" },
+        { "key": "barbie|2023", "rating": 1.5, "watchedDate": "2024-10-01" },
+        { "key": "cars|2006", "rating": 1.5, "watchedDate": "2024-12-01" },
+        { "key": "men in black|1997", "rating": 2.0, "watchedDate": "2025-01-15" }
+      ],
+      "pairs": [
+        {
+          "preferred": "seven samurai|1954",
+          "rejected": "back to the future part iii|1990",
+          "reason": "Ciddi, klasik Japon sinemasi vs hafif populer aile macerasi"
+        },
+        {
+          "preferred": "reservoir dogs|1992",
+          "rejected": "amelie|2001",
+          "reason": "Karanlik, sert suc gerilimi vs sicak, masalsi romantik komedi"
+        },
+        {
+          "preferred": "the lives of others|2006",
+          "rejected": "the intouchables|2011",
+          "reason": "Agir, ciddi tarihsel gerilim-dram vs sicak hissettiren komedi-dram"
+        }
+      ]
+    },
+    {
+      "id": "eeaao-vs-snowblood-direct",
+      "label": "Dogrudan EEAAO vs Lady Snowblood ayrimi (ortak aksiyon/dovus sanatlari etiketine ragmen)",
+      "historyA": [
+        { "key": "spider man into the spider verse|2018", "rating": 5.0, "liked": true, "watchedDate": "2024-02-01" },
+        { "key": "the grand budapest hotel|2014", "rating": 5.0, "liked": true, "watchedDate": "2024-03-01" },
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-04-01" },
+        { "key": "hot fuzz|2007", "rating": 4.5, "watchedDate": "2024-05-01" },
+        { "key": "kung fu panda|2008", "rating": 4.5, "watchedDate": "2024-06-01" },
+        { "key": "groundhog day|1993", "rating": 4.5, "watchedDate": "2024-07-01" },
+        { "key": "amelie|2001", "rating": 4.5, "watchedDate": "2024-08-01" },
+        { "key": "oldboy|2003", "rating": 2.0, "watchedDate": "2024-09-01" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2024-10-01" },
+        { "key": "come and see|1985", "rating": 2.0, "watchedDate": "2024-11-01" },
+        { "key": "reservoir dogs|1992", "rating": 2.0, "watchedDate": "2024-12-01" }
+      ],
+      "historyB": [
+        { "key": "puss in boots the last wish|2022", "rating": 5.0, "liked": true, "watchedDate": "2024-02-01" },
+        { "key": "knives out|2019", "rating": 4.5, "liked": true, "watchedDate": "2024-03-01" },
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-04-01" },
+        { "key": "barbie|2023", "rating": 4.5, "watchedDate": "2024-05-01" },
+        { "key": "the intouchables|2011", "rating": 4.5, "watchedDate": "2024-06-01" },
+        { "key": "no country for old men|2007", "rating": 2.0, "watchedDate": "2024-09-01" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2024-10-01" },
+        { "key": "memories of murder|2003", "rating": 2.0, "watchedDate": "2024-11-01" }
+      ],
+      "pairs": [
+        {
+          "preferred": "everything everywhere all at once|2022",
+          "rejected": "lady snowblood|1973",
+          "reason": "EEAAO (umutlu, absurt, modern, duygusal) >> Lady Snowblood (kasvetli, intikamci, 1973, mizahsiz)"
+        }
+      ]
+    },
+    {
+      "id": "same-genre-country-vibe-clash",
+      "label": "Ayni ulke (Japonya) ve ayni turlerde (Aksiyon/Dram/Animasyon) ton/vibe ayrimi",
+      "historyA": [
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-01-10" },
+        { "key": "howl s moving castle|2004", "rating": 4.5, "liked": true, "watchedDate": "2024-02-10" },
+        { "key": "my neighbor totoro|1988", "rating": 4.5, "watchedDate": "2024-03-10" },
+        { "key": "perfect days|2023", "rating": 4.5, "watchedDate": "2024-04-10" },
+        { "key": "spider man into the spider verse|2018", "rating": 5.0, "liked": true, "watchedDate": "2024-05-10" },
+        { "key": "knives out|2019", "rating": 4.5, "watchedDate": "2024-06-10" },
+        { "key": "the grand budapest hotel|2014", "rating": 4.5, "watchedDate": "2024-07-10" },
+        { "key": "rush|2013", "rating": 4.5, "watchedDate": "2024-08-10" },
+        { "key": "the intouchables|2011", "rating": 4.5, "watchedDate": "2024-09-10" },
+        { "key": "belladonna of sadness|1973", "rating": 1.5, "watchedDate": "2024-10-10" },
+        { "key": "the world of kanako|2014", "rating": 1.5, "watchedDate": "2024-11-10" },
+        { "key": "oldboy|2003", "rating": 2.0, "watchedDate": "2024-12-10" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2025-01-10" },
+        { "key": "come and see|1985", "rating": 2.0, "watchedDate": "2025-02-10" }
+      ],
+      "historyB": [
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-01-10" },
+        { "key": "howl s moving castle|2004", "rating": 5.0, "liked": true, "watchedDate": "2024-02-10" },
+        { "key": "perfect days|2023", "rating": 4.5, "watchedDate": "2024-04-10" },
+        { "key": "kung fu panda|2008", "rating": 4.5, "watchedDate": "2024-05-15" },
+        { "key": "hot fuzz|2007", "rating": 4.5, "watchedDate": "2024-06-15" },
+        { "key": "the grand budapest hotel|2014", "rating": 4.5, "watchedDate": "2024-07-15" },
+        { "key": "top gun maverick|2022", "rating": 4.5, "watchedDate": "2024-08-15" },
+        { "key": "green book|2018", "rating": 4.5, "watchedDate": "2024-09-15" },
+        { "key": "belladonna of sadness|1973", "rating": 1.5, "watchedDate": "2024-10-15" },
+        { "key": "perfect blue|1997", "rating": 2.0, "watchedDate": "2024-11-15" },
+        { "key": "oldboy|2003", "rating": 2.0, "watchedDate": "2024-12-15" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2025-01-15" }
+      ],
+      "pairs": [
+        {
+          "preferred": "everything everywhere all at once|2022",
+          "rejected": "lady snowblood|1973",
+          "reason": "Ikisi de aksiyon/dovus sanatlari; kullanicilar Japonya ve Drami seviyor ama kasvetli intikam tonunu sevmiyor"
+        },
+        {
+          "preferred": "the secret world of arrietty|2010",
+          "rejected": "lady snowblood|1973",
+          "reason": "Ikisi de Japonya; sicak/huzurlu vs kanli intikam"
+        },
+        {
+          "preferred": "your name|2016",
+          "rejected": "grave of the fireflies|1988",
+          "reason": "Ikisi de Japon Animasyon+Dram; umutlu duygusal vs yikici savas trajedisi"
+        },
+        {
+          "preferred": "sonic the hedgehog 3|2024",
+          "rejected": "lady snowblood|1973",
+          "reason": "Ikisi de Japonya+Aksiyon; eglenceli/mizahi vs kasvetli intikam"
+        },
+        {
+          "preferred": "f1|2025",
+          "rejected": "scarface|1983",
+          "reason": "Ikisi de Aksiyon+Dram; modern adrenalin vs karanlik gangster siddeti"
+        },
+        {
+          "preferred": "everything everywhere all at once|2022",
+          "rejected": "neon genesis evangelion the end of evangelion|1997",
+          "reason": "Ikisi de felsefi Bilim-Kurgu+Aksiyon; umutlu/absurt vs kiyametci bunalim"
+        }
+      ]
+    },
+    {
+      "id": "surface-tag-trap",
+      "label": "Yuzeysel etiket tuzagi: Aksiyon, Suc, Dram ve Japonya'nin hepsi seviliyor ama kasvetli/siddetli/eski intikam tonu sevilmiyor",
+      "historyA": [
+        { "key": "hot fuzz|2007", "rating": 5.0, "liked": true, "watchedDate": "2024-01-05" },
+        { "key": "knives out|2019", "rating": 5.0, "liked": true, "watchedDate": "2024-02-05" },
+        { "key": "glass onion a knives out mystery|2022", "rating": 4.5, "watchedDate": "2024-03-05" },
+        { "key": "parasite|2019", "rating": 5.0, "liked": true, "watchedDate": "2024-04-05" },
+        { "key": "spirited away|2001", "rating": 5.0, "liked": true, "watchedDate": "2024-05-05" },
+        { "key": "your name|2016", "rating": 4.5, "liked": true, "watchedDate": "2024-06-05" },
+        { "key": "perfect days|2023", "rating": 4.5, "watchedDate": "2024-07-05" },
+        { "key": "the intouchables|2011", "rating": 4.5, "watchedDate": "2024-08-05" },
+        { "key": "top gun maverick|2022", "rating": 4.5, "watchedDate": "2024-09-05" },
+        { "key": "rush|2013", "rating": 4.5, "watchedDate": "2024-10-05" },
+        { "key": "belladonna of sadness|1973", "rating": 1.5, "watchedDate": "2024-11-05" },
+        { "key": "oldboy|2003", "rating": 1.5, "watchedDate": "2024-12-05" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2025-01-05" },
+        { "key": "come and see|1985", "rating": 1.5, "watchedDate": "2025-02-05" }
+      ],
+      "historyB": [
+        { "key": "hot fuzz|2007", "rating": 4.5, "liked": true, "watchedDate": "2024-01-05" },
+        { "key": "knives out|2019", "rating": 5.0, "liked": true, "watchedDate": "2024-02-05" },
+        { "key": "parasite|2019", "rating": 4.5, "liked": true, "watchedDate": "2024-04-05" },
+        { "key": "howl s moving castle|2004", "rating": 5.0, "liked": true, "watchedDate": "2024-05-10" },
+        { "key": "my neighbor totoro|1988", "rating": 4.5, "watchedDate": "2024-06-10" },
+        { "key": "green book|2018", "rating": 4.5, "watchedDate": "2024-07-10" },
+        { "key": "the grand budapest hotel|2014", "rating": 5.0, "liked": true, "watchedDate": "2024-08-10" },
+        { "key": "spider man into the spider verse|2018", "rating": 5.0, "liked": true, "watchedDate": "2024-09-10" },
+        { "key": "belladonna of sadness|1973", "rating": 1.5, "watchedDate": "2024-11-05" },
+        { "key": "oldboy|2003", "rating": 2.0, "watchedDate": "2024-12-05" },
+        { "key": "requiem for a dream|2000", "rating": 1.5, "watchedDate": "2025-01-05" },
+        { "key": "come and see|1985", "rating": 2.0, "watchedDate": "2025-02-05" }
+      ],
+      "pairs": [
+        {
+          "preferred": "everything everywhere all at once|2022",
+          "rejected": "lady snowblood|1973",
+          "reason": "Kullanicilar Aksiyon+Suc+Dram+Japonya'yi seviyor ama kasvetli intikam tonunu sevmiyor: EEAAO acik ara onde olmali"
+        },
+        {
+          "preferred": "barbie|2023",
+          "rejected": "lady snowblood|1973",
+          "reason": "Mizahi ve aydinlik hiciv vs 1973 kanli intikam"
+        },
+        {
+          "preferred": "frances ha|2012",
+          "rejected": "scarface|1983",
+          "reason": "Sicak modern komedi-dram vs 1983 sert/siddetli gangster filmi"
+        },
+        {
+          "preferred": "groundhog day|1993",
+          "rejected": "no country for old men|2007",
+          "reason": "Sicak/komik yuksek konsept vs soguk/nihilist suc-gerilim"
+        },
+        {
+          "preferred": "kung fu panda|2008",
+          "rejected": "kill bill vol 2|2004",
+          "reason": "Ikisi de dovus sanatlari+aksiyon; mizahi/sicak vs kanli intikam"
+        }
+      ]
+    }
+  ]
+}

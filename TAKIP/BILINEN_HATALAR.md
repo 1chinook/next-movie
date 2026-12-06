@@ -1,0 +1,10 @@
+# next-movie · Bilinen hatalar
+
+| Kimlik | Tür | Öncelik | Durum | Bulgu | Kapanış ölçütü | Kaynak |
+| --- | --- | --- | --- | --- | --- | --- |
+| BUG-007 | Entegrasyon sınırı | P2 | Çözüldü | Kullanıcı adıyla aktarım Letterboxd HTML düzenine bağımlı. | İki farklı HTML düzeni (`griditem`/`poster-container`), bozuk JSON-LD ve Cloudflare/404/500/bozuk yanıt davranışları `tests/letterboxd.test.mjs` ile doğrulandı ve `fetchHtml` 12 sn zaman aşımı eklendi. | ../src/lib/letterboxd.ts |
+| BUG-008 | Hata | P2 | Çözüldü | Kapanmamış CSV tırnağı içe aktarmada sessizce yanlış veri üretebiliyordu. | Geçersiz CSV açık hata verir ve geçerli ZIP/CSV testi geçer. | ../tests/letterboxd.test.mjs |
+| BUG-009 | Hata | P2 | Çözüldü | Tarayıcı eklentisinin `<html>` öğesine eklediği öznitelik (`data-transover-options-loaded`) Next.js geliştirme ekranında hydration uyarısına ("1 Issue") yol açıyordu. | `src/app/layout.tsx` kök öğelerinde `suppressHydrationWarning` tanımlı; lint, tip kontrolü ve testler geçer. | ../src/app/layout.tsx |
+| BUG-010 | Veri kalitesi | P3 | Çözüldü | TMDB `tr-TR` detay çağrılarında bazı Japonca/Rusça/Çince filmlerin yönetmen/oyuncu adları Latin alfabesi yerine yerel yazıyla (önbellekte 28/791 film) dönebiliyor. | `fetchTmdbMovieDetail` Latin dışı kredi algıladığında `en-US` kredi yedeğini çeker (`tests/engine.test.mjs`), önbellekteki 62 film onarıldı (`nonLatinDirectors: 0`). | ../src/lib/tmdb.ts |
+| BUG-011 | Veri kalitesi | P2 | Çözüldü | TMDB anahtar kelimeleri 8 ile kesildiği için önbellekteki filmlerin büyük kısmında (556/791) önemli ton/tema anahtar kelimeleri düşüyordu. | `src/lib/tmdb.ts` sınırı 24'e çıkarıldı; yeni çekilen ve yenilenen kayıtlar geniş anahtar kelime setini korur. | ../src/lib/tmdb.ts |
+| BUG-012 | Derleme | P1 | Çözüldü | Windows + Node 24 ortamında `npm run build` Turbopack `@tailwindcss/turbopack` alt süreç bağlantısında (`exit code: 0`) çöküyordu. | `next.config.ts` içine `experimental.turbopackPluginRuntimeStrategy: "forceWorkerThreads"` eklendi; `npm run build` 9/9 rotayla geçer. | ../next.config.ts |

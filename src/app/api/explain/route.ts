@@ -1,3 +1,5 @@
+import { requestGeminiJson } from "@/lib/gemini";
+
 export const maxDuration = 60;
 
 interface ExplainBody {
@@ -13,8 +15,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return Response.json({ error: "GEMINI_API_KEY tanımlı değil (.env.local)." }, { status: 400 });
+  if (!process.env.GEMINI_API_KEY) {
+    return Response.json({ error: "GEMINI_API_KEY tanımlı değil (.env.local)." }, { status: 400 });
+  }
 
   const body = (await request.json().catch(() => null)) as ExplainBody | null;
   if (!body?.films?.length) return Response.json({ error: "Film listesi boş." }, { status: 400 });
@@ -45,26 +48,16 @@ Görevler:
 Sadece şu JSON'u döndür:
 {"pick": "<key>", "summary": "<metin>", "items": [{"key": "<key>", "text": "<gerekçe>"}]}`;
 
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.8 },
-    }),
+  const preferred = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const result = await requestGeminiJson({
+    prompt,
+    models: [...new Set([preferred, "gemini-3.5-flash-lite", "gemini-flash-latest"])],
+    temperature: 0.8,
+    timeoutMs: 25_000,
   });
 
-  if (!res.ok) {
-    const detail = await res.text();
-    return Response.json({ error: `Gemini hatası (${res.status}): ${detail.slice(0, 300)}` }, { status: 502 });
+  if (!result.ok) {
+    return Response.json({ error: result.error }, { status: 502 });
   }
-
-  const data = await res.json();
-  const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "";
-  try {
-    return Response.json(JSON.parse(text.replace(/^```json\s*|```$/g, "").trim()));
-  } catch {
-    return Response.json({ error: "Gemini yanıtı çözümlenemedi." }, { status: 502 });
-  }
+  return Response.json(result.data);
 }

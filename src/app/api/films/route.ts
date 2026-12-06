@@ -1,5 +1,5 @@
-import { BlockedError, getFilmMeta, mapLimit } from "@/lib/letterboxd";
-import type { FilmLookup } from "@/lib/types";
+import { BlockedError, enrichFilmsWithVibe, getFilmMeta, mapLimit } from "@/lib/letterboxd";
+import type { FilmLookup, FilmMeta } from "@/lib/types";
 
 export const maxDuration = 120;
 
@@ -10,8 +10,10 @@ export async function POST(request: Request) {
 
   try {
     const results = await mapLimit(films, 4, (f) => getFilmMeta(f));
+    const found = results.filter((m): m is FilmMeta => Boolean(m));
+    const enriched = await enrichFilmsWithVibe(found);
     return Response.json({
-      films: results.filter(Boolean),
+      films: enriched,
       failed: films.filter((_, i) => !results[i]).map((f) => f.key),
     });
   } catch (e) {

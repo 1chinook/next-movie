@@ -1,4 +1,6 @@
+import type { FeedbackEntry, FeedbackTagId } from "./engine/index";
 import type { FilmMeta, FilmRef, UserData } from "./types";
+import { isValidHalfStar, latestIsoDate } from "./utils";
 
 export interface WatchedTogether {
   key: string;
@@ -8,13 +10,44 @@ export interface WatchedTogether {
   markedAt: string;
   meta?: FilmMeta;
   ratings?: Record<string, number>;
+  /** Dusuk puanli veya ortak izlenen filmler icin "Neden?" geri bildirim etiketleri */
+  feedbackTags?: FeedbackTagId[];
+}
+
+export function isSharedDislikeFilm(film: WatchedTogether): boolean {
+  const vals = Object.values(film.ratings ?? {}).filter(isValidHalfStar);
+  return vals.length > 0 && Math.min(...vals) <= 2.5;
+}
+
+/** Ortak izleme gecmisindeki dusuk puanli etiketler + "ilgimizi cekmedi" kayitlarini tek FeedbackEntry listesinde birlestirir. */
+export function collectEngineFeedback(
+  history: WatchedTogether[],
+  dismissed: FeedbackEntry[],
+): FeedbackEntry[] {
+  const out: FeedbackEntry[] = [...dismissed];
+  for (const film of history) {
+    if (!film.feedbackTags?.length) continue;
+    out.push({
+      key: film.key,
+      tmdbId: film.tmdbId,
+      name: film.name,
+      year: film.year,
+      kind: isSharedDislikeFilm(film) ? "disliked" : "liked",
+      tags: film.feedbackTags,
+      createdAt: film.markedAt,
+    });
+  }
+  return out;
 }
 
 export function ratingFor(film: WatchedTogether, profileId?: string) {
   const value = profileId ? film.ratings?.[profileId] : undefined;
-  return typeof value === "number" && value >= 0.5 && value <= 5 && Number.isInteger(value * 2)
-    ? value
-    : undefined;
+  return isValidHalfStar(value) ? value : undefined;
+}
+
+export function isSharedLoveFilm(film: WatchedTogether): boolean {
+  const vals = Object.values(film.ratings ?? {}).filter(isValidHalfStar);
+  return vals.length >= 2 && Math.min(...vals) >= 4 && vals.reduce((s, v) => s + v, 0) / vals.length >= 4.25;
 }
 
 export function matchesWatchedFilm(film: WatchedTogether, meta: Pick<FilmMeta, "key" | "tmdbId">) {
@@ -37,13 +70,21 @@ export function includeSharedHistory(user: UserData, history: WatchedTogether[],
   }
   for (const film of history) {
     const previous = watched.get(film.key);
+    const markedDate = /^\d{4}-\d{2}-\d{2}/.test(film.markedAt) ? film.markedAt.slice(0, 10) : undefined;
+    const userRating = ratingFor(film, user.profileId);
+    const sharedLove = isSharedLoveFilm(film);
+    const watchedDate = latestIsoDate(previous?.watchedDate, markedDate);
     watched.set(film.key, {
       key: film.key,
       name: film.name,
       year: film.year,
       slug: film.meta?.slug || undefined,
       ...previous,
-      rating: ratingFor(film, user.profileId) ?? previous?.rating,
+      rating: userRating ?? previous?.rating,
+      liked: previous?.liked || (userRating !== undefined && userRating >= 4.5) || undefined,
+      watchedDate,
+      shared: true,
+      sharedLove: sharedLove || previous?.sharedLove || undefined,
     });
   }
   return { ...user, watched: [...watched.values()], watchlist: user.watchlist.filter((ref) => !sharedKey(ref)) };

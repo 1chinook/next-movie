@@ -6,7 +6,9 @@
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsc --module commonjs --target es2022 --skipLibCheck --esModuleInterop --strict --outDir .next/behavior-tests src/lib/exportImport.ts src/lib/recommendationOrder.ts src/lib/history.ts src/lib/ratings.ts src/lib/analysis.ts src/lib/tmdb.ts src/lib/letterboxd.ts src/lib/vibeEnrichment.ts src/lib/engine/eval.ts src/lib/engine/index.ts && node --test tests/*.test.mjs",
+    "eval": "tsc --module commonjs --target es2022 --skipLibCheck --esModuleInterop --strict --outDir .next/behavior-tests src/lib/analysis.ts src/lib/tmdb.ts src/lib/engine/eval.ts src/lib/engine/index.ts && node scripts/eval-engine.mjs"
   },
   "dependencies": {
     "jszip": "^3.10.2",
