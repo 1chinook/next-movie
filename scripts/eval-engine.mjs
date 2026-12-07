@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { buildProfile, recommend } from "../.next/behavior-tests/analysis.js";
 import {
   auditFilmMetas,
   evaluateCoupleHoldout,
   evaluateGoldenScenarios,
 } from "../.next/behavior-tests/engine/eval.js";
+import { recommendV2 } from "../.next/behavior-tests/engine/index.js";
 
 const ROOT = process.cwd();
 const CACHE_PATH = path.join(ROOT, ".cache", "films.json");
@@ -128,12 +128,10 @@ function buildHoldoutCouples(metas) {
   });
 }
 
-const v1Adapter = {
-  name: "v1-legacy",
-  scoreCandidates(a, b, candidates, metas) {
-    const pa = buildProfile(a, metas);
-    const pb = buildProfile(b, metas);
-    return recommend(candidates, metas, pa, pb);
+const v2Adapter = {
+  name: "v2-engine",
+  scoreCandidates(a, b, candidates, metaMap) {
+    return recommendV2(a, b, candidates, metaMap).recs;
   },
 };
 
@@ -146,34 +144,20 @@ async function main() {
   const golden = JSON.parse(fs.readFileSync(GOLDEN_PATH, "utf8"));
   const couples = buildHoldoutCouples(metas);
 
-  const adapters = [v1Adapter];
-  const v2Path = path.join(ROOT, ".next", "behavior-tests", "engine", "index.js");
-  if (fs.existsSync(v2Path)) {
-    const { recommendV2 } = await import(`file://${v2Path.replace(/\\/g, "/")}`);
-    adapters.push({
-      name: "v2-engine",
-      scoreCandidates(a, b, candidates, metaMap) {
-        return recommendV2(a, b, candidates, metaMap).recs;
-      },
-    });
-  }
-
-  for (const adapter of adapters) {
-    console.log(`\n=== MOTOR: ${adapter.name} ===`);
-    const g = evaluateGoldenScenarios(adapter, golden.scenarios, metas);
-    const h = evaluateCoupleHoldout(adapter, couples, metas, 0.25);
+  console.log(`\n=== MOTOR: ${v2Adapter.name} ===`);
+  const g = evaluateGoldenScenarios(v2Adapter, golden.scenarios, metas);
+  const h = evaluateCoupleHoldout(v2Adapter, couples, metas, 0.25);
+  console.log(
+    `Golden pairs: ${g.passed}/${g.total} (${(g.passRate * 100).toFixed(1)}%) | ort. fark: ${g.meanMargin.toFixed(2)}`,
+  );
+  for (const d of g.details) {
     console.log(
-      `Golden pairs: ${g.passed}/${g.total} (${(g.passRate * 100).toFixed(1)}%) | ort. fark: ${g.meanMargin.toFixed(2)}`,
-    );
-    for (const d of g.details) {
-      console.log(
-        `  [${d.passed ? "PASS" : "FAIL"}] (${d.scenarioId}) ${d.preferred} (${d.preferredScore}) vs ${d.rejected} (${d.rejectedScore}) => fark ${d.margin >= 0 ? "+" : ""}${d.margin}`,
-      );
-    }
-    console.log(
-      `Holdout -> Tekli pairwise: ${(h.singlePairwiseAccuracy * 100).toFixed(1)}% | Tekli NDCG@10: ${h.singleNdcg10.toFixed(3)} | Cift pairwise: ${(h.couplePairwiseAccuracy * 100).toFixed(1)}% | Cift NDCG@10: ${h.coupleNdcg10.toFixed(3)} | Cift min-puan corr: ${h.coupleMinCorr?.toFixed(3) ?? "n/a"}`,
+      `  [${d.passed ? "PASS" : "FAIL"}] (${d.scenarioId}) ${d.preferred} (${d.preferredScore}) vs ${d.rejected} (${d.rejectedScore}) => fark ${d.margin >= 0 ? "+" : ""}${d.margin}`,
     );
   }
+  console.log(
+    `Holdout -> Tekli pairwise: ${(h.singlePairwiseAccuracy * 100).toFixed(1)}% | Tekli NDCG@10: ${h.singleNdcg10.toFixed(3)} | Cift pairwise: ${(h.couplePairwiseAccuracy * 100).toFixed(1)}% | Cift NDCG@10: ${h.coupleNdcg10.toFixed(3)} | Cift min-puan corr: ${h.coupleMinCorr?.toFixed(3) ?? "n/a"}`,
+  );
 }
 
 main().catch((err) => {

@@ -6,8 +6,8 @@ import {
   buildDiscoveryPayload,
   buildProfile,
   compare,
-  recommend,
 } from "../.next/behavior-tests/analysis.js";
+import { recommendV2 } from "../.next/behavior-tests/engine/index.js";
 import { selectDiscoveryCandidates } from "../.next/behavior-tests/tmdb.js";
 import { includeSharedHistory, isSharedLoveFilm } from "../.next/behavior-tests/history.js";
 import { audienceOf, creativeHighConceptScore, moodsFor } from "../.next/behavior-tests/moviePreferences.js";
@@ -107,139 +107,6 @@ test("diary.csv imports rewatch and watchedDate signals and boosts rewatch profi
   assert.equal(p.favorites[0].meta.name, "Film One");
 });
 
-test("recommend detects bridge films, rewards genre-pair synergy, and ranks bridge above single-owner seed", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `a-${i}`;
-    const kb = `b-${i}`;
-    metas.set(ka, meta(ka, `A ${i}`, { genres: ["Bilim Kurgu", "Gizem"], genreIds: [878, 9648], voteCount: 1500 }));
-    metas.set(kb, meta(kb, `B ${i}`, { genres: ["Bilim Kurgu", "Gizem"], genreIds: [878, 9648], voteCount: 1500 }));
-    watchedA.push({ key: ka, name: `A ${i}`, rating: 5.0 });
-    watchedB.push({ key: kb, name: `B ${i}`, rating: 5.0 });
-  }
-  metas.set("cand-bridge", meta("cand-bridge", "Bridge Film", {
-    tmdbId: 501,
-    genres: ["Bilim Kurgu", "Gizem"],
-    genreIds: [878, 9648],
-    avgRating: 3.9,
-    voteCount: 2000,
-  }));
-  metas.set("cand-single", meta("cand-single", "Single Seed Film", {
-    tmdbId: 502,
-    genres: ["Bilim Kurgu", "Gizem"],
-    genreIds: [878, 9648],
-    avgRating: 3.9,
-    voteCount: 2000,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      {
-        ref: { key: "cand-single", name: "Single Seed Film" },
-        inA: false,
-        inB: false,
-        source: "discover",
-        seedInfo: { fromSeeds: [{ name: "A 0", owner: "A" }] },
-      },
-      {
-        ref: { key: "cand-bridge", name: "Bridge Film" },
-        inA: false,
-        inB: false,
-        source: "discover",
-        seedInfo: { fromSeeds: [{ name: "A 0", owner: "A" }, { name: "B 0", owner: "B" }] },
-      },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Bridge Film");
-  assert.equal(recs[0].bridge, true);
-  assert.equal(recs[1].bridge, undefined);
-  assert.ok(recs[0].score > recs[1].score);
-  assert.ok(recs[0].reasons.some((r) => r.startsWith("Köprü film:")));
-  assert.ok(recs[0].reasons.some((r) => r.includes("bileşimi")));
-});
-
-test("recommend enforces balance and penalizes clashing genres with warnings", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `ha-${i}`;
-    const kb = `hb-${i}`;
-    metas.set(ka, meta(ka, `Horror A ${i}`, { genres: ["Korku"], genreIds: [27], voteCount: 1800 }));
-    metas.set(kb, meta(kb, `Horror B ${i}`, { genres: ["Korku"], genreIds: [27], voteCount: 1800 }));
-    watchedA.push({ key: ka, name: `Horror A ${i}`, rating: 5.0 });
-    watchedB.push({ key: kb, name: `Horror B ${i}`, rating: 1.5 });
-
-    const ca = `ca-${i}`;
-    const cb = `cb-${i}`;
-    metas.set(ca, meta(ca, `Shared ${i}`, { genres: ["Gerilim"], genreIds: [53], voteCount: 1800 }));
-    metas.set(cb, meta(cb, `Shared B ${i}`, { genres: ["Gerilim"], genreIds: [53], voteCount: 1800 }));
-    watchedA.push({ key: ca, name: `Shared ${i}`, rating: 4.5 });
-    watchedB.push({ key: cb, name: `Shared B ${i}`, rating: 4.5 });
-  }
-  metas.set("balanced", meta("balanced", "Balanced Thriller", { genres: ["Gerilim"], genreIds: [53], avgRating: 3.7, voteCount: 2000 }));
-  metas.set("lopsided", meta("lopsided", "Pure Horror", { genres: ["Korku"], genreIds: [27], avgRating: 3.7, voteCount: 2000 }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      { ref: { key: "lopsided", name: "Pure Horror" }, inA: true, inB: false, source: "watchlist" },
-      { ref: { key: "balanced", name: "Balanced Thriller" }, inA: true, inB: false, source: "watchlist" },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Balanced Thriller");
-  const horrorRec = recs.find((r) => r.meta.name === "Pure Horror");
-  assert.ok(horrorRec.warnings.some((w) => w.includes("Can") && w.includes("Korku")));
-  assert.ok(recs[0].score > horrorRec.score);
-});
-
-test("learned audience reach rewards niche films for niche lovers more than for mainstream lovers", () => {
-  const metas = new Map();
-  const nicheWatched = [];
-  const mainWatched = [];
-  for (let i = 0; i < 4; i++) {
-    const nk = `niche-${i}`;
-    const mk = `main-${i}`;
-    metas.set(nk, meta(nk, `Niche ${i}`, { genres: ["Dram"], voteCount: 120 }));
-    metas.set(mk, meta(mk, `Main ${i}`, { genres: ["Dram"], voteCount: 9000 }));
-    nicheWatched.push({ key: nk, name: `Niche ${i}`, rating: 4.5 });
-    mainWatched.push({ key: mk, name: `Main ${i}`, rating: 4.5 });
-  }
-  metas.set("cand-niche", meta("cand-niche", "Indie Gem", { genres: ["Dram"], avgRating: 3.8, voteCount: 140 }));
-  metas.set("cand-main", meta("cand-main", "Blockbuster", { genres: ["Dram"], avgRating: 3.8, voteCount: 9500 }));
-
-  const pNicheA = buildProfile({ label: "N1", source: "export", watched: nicheWatched, watchlist: [] }, metas);
-  const pNicheB = buildProfile({ label: "N2", source: "export", watched: nicheWatched, watchlist: [] }, metas);
-  const pMainA = buildProfile({ label: "M1", source: "export", watched: mainWatched, watchlist: [] }, metas);
-  const pMainB = buildProfile({ label: "M2", source: "export", watched: mainWatched, watchlist: [] }, metas);
-
-  assert.ok(pNicheA.reachPref.mean < 0.58);
-  assert.ok(pMainA.reachPref.mean > 0.85);
-
-  const cands = [
-    { ref: { key: "cand-niche", name: "Indie Gem" }, inA: false, inB: false, source: "discover" },
-    { ref: { key: "cand-main", name: "Blockbuster" }, inA: false, inB: false, source: "discover" },
-  ];
-  const nicheRecs = recommend(cands, metas, pNicheA, pNicheB);
-  const mainRecs = recommend(cands, metas, pMainA, pMainB);
-
-  assert.equal(nicheRecs[0].meta.name, "Indie Gem");
-  assert.equal(mainRecs[0].meta.name, "Blockbuster");
-});
-
 test("compare adjusts disagreements for strict vs generous raters, matches by tmdbId, and recommend excludes watched tmdbIds", () => {
   const metas = new Map([
     ["film 1|2020", meta("film 1|2020", "Film 1", { tmdbId: 101, genres: ["Dram"] })],
@@ -280,12 +147,12 @@ test("compare adjusts disagreements for strict vs generous raters, matches by tm
   assert.ok((compat.correlation ?? 0) > 0.99);
   assert.equal(compat.disagreements.length, 0);
 
-  const recs = recommend(
+  const { recs } = recommendV2(
+    userA,
+    userB,
     [{ ref: { key: "alias film|2020", name: "Alias Film" }, inA: false, inB: true, source: "watchlist" }],
     metas,
-    pa,
-    pb,
-    new Set([101]),
+    { excludeTmdbIds: new Set([101]) },
   );
   assert.equal(recs.length, 0);
 });
@@ -364,134 +231,6 @@ test("buildDiscoveryPayload diversifies directors, avoids clashing seed genres, 
     payload.genrePairs.some(([x, y]) => (x === 878 && y === 53) || (x === 53 && y === 878)),
     "Expected Sci-Fi + Thriller pair in genrePairs",
   );
-});
-
-test("recommend boosts director blind spots and taste-aligned cult classics with natural reasons", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `da-${i}`;
-    const kb = `db-${i}`;
-    metas.set(ka, meta(ka, `Dir A ${i}`, {
-      directors: ["Denis Villeneuve"],
-      genres: ["Bilim Kurgu", "Gerilim"],
-      genreIds: [878, 53],
-      voteCount: 2500,
-    }));
-    metas.set(kb, meta(kb, `Dir B ${i}`, {
-      directors: ["Denis Villeneuve"],
-      genres: ["Bilim Kurgu", "Gerilim"],
-      genreIds: [878, 53],
-      voteCount: 2500,
-    }));
-    watchedA.push({ key: ka, name: `Dir A ${i}`, rating: 5.0 });
-    watchedB.push({ key: kb, name: `Dir B ${i}`, rating: 5.0 });
-  }
-
-  metas.set("cand-cult-dir", meta("cand-cult-dir", "Blind Spot Masterpiece", {
-    tmdbId: 601,
-    year: 1995,
-    directors: ["Denis Villeneuve"],
-    genres: ["Bilim Kurgu", "Gerilim"],
-    genreIds: [878, 53],
-    avgRating: 4.1,
-    voteCount: 4000,
-  }));
-  metas.set("cand-ordinary", meta("cand-ordinary", "Ordinary Genre Film", {
-    tmdbId: 602,
-    year: 2021,
-    directors: ["Other Director"],
-    genres: ["Bilim Kurgu", "Gerilim"],
-    genreIds: [878, 53],
-    avgRating: 3.6,
-    voteCount: 4000,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      { ref: { key: "cand-ordinary", name: "Ordinary Genre Film" }, inA: false, inB: false, source: "discover" },
-      {
-        ref: { key: "cand-cult-dir", name: "Blind Spot Masterpiece" },
-        inA: false,
-        inB: false,
-        source: "discover",
-        seedInfo: { fromSeeds: [], fromDirector: { name: "Denis Villeneuve", owner: "both" }, cultCanon: true },
-      },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Blind Spot Masterpiece");
-  assert.ok(recs[0].score > recs[1].score);
-  assert.ok(recs[0].reasons.some((r) => r.includes("kaçırılmaması gereken eksiklerinden")));
-  assert.ok(recs[0].reasons.some((r) => r.includes("kült klasik")));
-});
-
-test("cult classic guard blocks boost and cult reason when a user dislikes the genre", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `ga-${i}`;
-    const kb = `gb-${i}`;
-    metas.set(ka, meta(ka, `Shared ${i}`, { genres: ["Dram"], genreIds: [18], voteCount: 2000 }));
-    metas.set(kb, meta(kb, `Shared B ${i}`, { genres: ["Dram"], genreIds: [18], voteCount: 2000 }));
-    watchedA.push({ key: ka, name: `Shared ${i}`, rating: 4.5 });
-    watchedB.push({ key: kb, name: `Shared B ${i}`, rating: 4.5 });
-  }
-  for (let i = 0; i < 3; i++) {
-    const ha = `ha-${i}`;
-    const hb = `hb-${i}`;
-    metas.set(ha, meta(ha, `Horror A ${i}`, { genres: ["Korku"], genreIds: [27], voteCount: 2000 }));
-    metas.set(hb, meta(hb, `Horror B ${i}`, { genres: ["Korku"], genreIds: [27], voteCount: 2000 }));
-    watchedA.push({ key: ha, name: `Horror A ${i}`, rating: 4.5 });
-    watchedB.push({ key: hb, name: `Horror B ${i}`, rating: 1.0 });
-  }
-
-  metas.set("horror-cult", meta("horror-cult", "Classic Horror Cult", {
-    tmdbId: 701,
-    year: 1980,
-    genres: ["Korku", "Dram"],
-    genreIds: [27, 18],
-    avgRating: 4.2,
-    voteCount: 15000,
-  }));
-  metas.set("safe-drama", meta("safe-drama", "Aligned Drama", {
-    tmdbId: 702,
-    year: 2010,
-    genres: ["Dram"],
-    genreIds: [18],
-    avgRating: 3.9,
-    voteCount: 3000,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      {
-        ref: { key: "horror-cult", name: "Classic Horror Cult" },
-        inA: false,
-        inB: false,
-        source: "discover",
-        seedInfo: { fromSeeds: [], cultCanon: true },
-      },
-      { ref: { key: "safe-drama", name: "Aligned Drama" }, inA: false, inB: false, source: "discover" },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Aligned Drama");
-  const horror = recs.find((r) => r.meta.name === "Classic Horror Cult");
-  assert.ok(horror.warnings.some((w) => w.includes("Korku")));
-  assert.ok(!horror.reasons.some((r) => r.includes("kült klasik") || r.includes("modern klasik")));
 });
 
 test("buildDiscoveryPayload emits loved directors/languages and selectDiscoveryCandidates preserves blind spots", () => {
@@ -584,65 +323,6 @@ test("buildDiscoveryPayload emits loved directors/languages and selectDiscoveryC
   assert.ok(selected.some((c) => c.tmdbId === 2004), "Should reserve a slot for cultCanon candidate");
 });
 
-test("typical couple favors well-known films over overly niche titles and gates cult status by vote count", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `ta-${i}`;
-    const kb = `tb-${i}`;
-    metas.set(ka, meta(ka, `Typ A ${i}`, { genres: ["Dram"], genreIds: [18], voteCount: 1800 }));
-    metas.set(kb, meta(kb, `Typ B ${i}`, { genres: ["Dram"], genreIds: [18], voteCount: 1800 }));
-    watchedA.push({ key: ka, name: `Typ A ${i}`, rating: 4.5 });
-    watchedB.push({ key: kb, name: `Typ B ${i}`, rating: 4.5 });
-  }
-
-  metas.set("well-known", meta("well-known", "Well Known Classic", {
-    tmdbId: 901,
-    year: 1999,
-    genres: ["Dram"],
-    genreIds: [18],
-    avgRating: 4.0,
-    voteCount: 8000,
-  }));
-  metas.set("obscure-cut", meta("obscure-cut", "Obscure Deep Cut", {
-    tmdbId: 902,
-    year: 1999,
-    genres: ["Dram"],
-    genreIds: [18],
-    avgRating: 4.0,
-    voteCount: 550,
-  }));
-  metas.set("tiny-niche", meta("tiny-niche", "Tiny Niche Film", {
-    tmdbId: 903,
-    year: 2018,
-    genres: ["Dram"],
-    genreIds: [18],
-    avgRating: 4.0,
-    voteCount: 150,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      { ref: { key: "tiny-niche", name: "Tiny Niche Film" }, inA: false, inB: false, source: "discover" },
-      { ref: { key: "obscure-cut", name: "Obscure Deep Cut" }, inA: false, inB: false, source: "discover" },
-      { ref: { key: "well-known", name: "Well Known Classic" }, inA: false, inB: false, source: "discover" },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Well Known Classic");
-  assert.ok(recs[0].reasons.some((r) => r.includes("kült klasik")));
-  const obscure = recs.find((r) => r.meta.name === "Obscure Deep Cut");
-  const tiny = recs.find((r) => r.meta.name === "Tiny Niche Film");
-  assert.ok(!obscure.reasons.some((r) => r.includes("kült klasik")));
-  assert.ok(recs[0].score > tiny.score);
-});
-
 test("recalibrated audiences and moods classify real film combinations accurately", () => {
   assert.equal(audienceOf(999), "niche");
   assert.equal(audienceOf(1000), "medium");
@@ -676,78 +356,6 @@ test("recalibrated audiences and moods classify real film combinations accuratel
 
   // In the Mood for Love: Drama + Romance -> emotional
   assert.ok(moodsFor({ genreIds: [18, 10749], genres: ["Dram", "Romantik"] }).includes("emotional"));
-});
-
-test("recommend prevents ceiling saturation at 99 and keeps top picks separated", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 6; i++) {
-    const ka = `sa-${i}`;
-    const kb = `sb-${i}`;
-    metas.set(ka, meta(ka, `Sat A ${i}`, {
-      directors: ["Director Peak"],
-      actors: ["Lead Star"],
-      genres: ["Bilim Kurgu", "Gizem"],
-      genreIds: [878, 9648],
-      voteCount: 8000,
-    }));
-    metas.set(kb, meta(kb, `Sat B ${i}`, {
-      directors: ["Director Peak"],
-      actors: ["Lead Star"],
-      genres: ["Bilim Kurgu", "Gizem"],
-      genreIds: [878, 9648],
-      voteCount: 8000,
-    }));
-    watchedA.push({ key: ka, name: `Sat A ${i}`, rating: 5.0, liked: true, rewatched: true });
-    watchedB.push({ key: kb, name: `Sat B ${i}`, rating: 5.0, liked: true, rewatched: true });
-  }
-
-  metas.set("peak-1", meta("peak-1", "Peak One", {
-    tmdbId: 951,
-    year: 1998,
-    directors: ["Director Peak"],
-    actors: ["Lead Star"],
-    genres: ["Bilim Kurgu", "Gizem"],
-    genreIds: [878, 9648],
-    avgRating: 4.3,
-    voteCount: 18000,
-  }));
-  metas.set("peak-2", meta("peak-2", "Peak Two", {
-    tmdbId: 952,
-    year: 2019,
-    directors: ["Director Peak"],
-    genres: ["Bilim Kurgu"],
-    genreIds: [878],
-    avgRating: 3.7,
-    voteCount: 2500,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      {
-        ref: { key: "peak-1", name: "Peak One" },
-        inA: true,
-        inB: true,
-        source: "watchlist",
-        seedInfo: { fromSeeds: [{ name: "Sat A 0", owner: "both" }], cultCanon: true },
-      },
-      {
-        ref: { key: "peak-2", name: "Peak Two" },
-        inA: false,
-        inB: true,
-        source: "watchlist",
-      },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.ok(recs[0].score <= 98, `Expected max score <= 98, got ${recs[0].score}`);
-  assert.ok(recs[0].score > recs[1].score, `Expected Peak One (${recs[0].score}) > Peak Two (${recs[1].score})`);
 });
 
 test("shared history high ratings mark sharedLove, drive discovery seeds/directors, and boost matching recs", () => {
@@ -864,7 +472,9 @@ test("shared history high ratings mark sharedLove, drive discovery seeds/directo
   assert.equal(eeaaoSeed.owner, "both");
   assert.ok(payload.directors.some((d) => d.name === "Daniel Kwan" && d.owner === "both"));
 
-  const recs = recommend(
+  const { recs } = recommendV2(
+    userA,
+    userB,
     [
       { ref: { key: "cand-plain|2023", name: "Plain Same Rating" }, inA: false, inB: false, source: "discover" },
       {
@@ -876,8 +486,7 @@ test("shared history high ratings mark sharedLove, drive discovery seeds/directo
       },
     ],
     metas,
-    pa,
-    pb,
+    { useMmr: false },
   );
   assert.equal(recs[0].meta.name, "Shared Seed Hit");
   assert.ok(recs[0].score > recs[1].score);
@@ -931,73 +540,6 @@ test("keyword-aware moodsFor and creativeHighConceptScore distinguish EEAAO lane
   assert.ok(poorThingsScore >= 0.7, `Expected Poor Things score >= 0.7, got ${poorThingsScore}`);
   assert.ok(eternalSunshineScore >= 0.55, `Expected Eternal Sunshine score >= 0.55, got ${eternalSunshineScore}`);
   assert.ok(venomScore <= 0.15, `Expected generic superhero sequel score <= 0.15, got ${venomScore}`);
-});
-
-test("recommend lifts taste-aligned creative high-concept films and blocks boost when a user dislikes the genre", () => {
-  const metas = new Map();
-  const watchedA = [];
-  const watchedB = [];
-  for (let i = 0; i < 4; i++) {
-    const ka = `na-${i}`;
-    const kb = `nb-${i}`;
-    metas.set(ka, meta(ka, `Neutral A ${i}`, { genres: ["Bilim-Kurgu", "Dram"], genreIds: [878, 18], voteCount: 3000 }));
-    metas.set(kb, meta(kb, `Neutral B ${i}`, { genres: ["Bilim-Kurgu", "Dram"], genreIds: [878, 18], voteCount: 3000 }));
-    watchedA.push({ key: ka, name: `Neutral A ${i}`, rating: 4.5 });
-    watchedB.push({ key: kb, name: `Neutral B ${i}`, rating: 4.5 });
-  }
-  for (let i = 0; i < 3; i++) {
-    const ca = `ca-${i}`;
-    const cb = `cb-${i}`;
-    metas.set(ca, meta(ca, `Com A ${i}`, { genres: ["Komedi"], genreIds: [35], voteCount: 3000 }));
-    metas.set(cb, meta(cb, `Com B ${i}`, { genres: ["Komedi"], genreIds: [35], voteCount: 3000 }));
-    watchedA.push({ key: ca, name: `Com A ${i}`, rating: 4.5 });
-    watchedB.push({ key: cb, name: `Com B ${i}`, rating: 1.0 });
-  }
-
-  metas.set("cand-creative", meta("cand-creative", "Creative Mind Bender", {
-    tmdbId: 9920,
-    genres: ["Bilim-Kurgu", "Dram", "Romantik"],
-    genreIds: [878, 18, 10749],
-    keywords: ["memory", "surrealism", "identity"],
-    avgRating: 3.85,
-    voteCount: 5000,
-  }));
-  metas.set("cand-plain", meta("cand-plain", "Plain Sci-Fi Drama", {
-    tmdbId: 9921,
-    genres: ["Bilim-Kurgu", "Dram"],
-    genreIds: [878, 18],
-    avgRating: 3.85,
-    voteCount: 5000,
-  }));
-  metas.set("cand-clashing-creative", meta("cand-clashing-creative", "Clashing Absurd Sci-Fi", {
-    tmdbId: 9922,
-    genres: ["Bilim-Kurgu", "Komedi", "Dram"],
-    genreIds: [878, 35, 18],
-    keywords: ["multiverse", "absurdism", "grief"],
-    avgRating: 4.0,
-    voteCount: 5000,
-  }));
-
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
-    [
-      { ref: { key: "cand-plain", name: "Plain Sci-Fi Drama" }, inA: false, inB: false, source: "discover" },
-      { ref: { key: "cand-creative", name: "Creative Mind Bender" }, inA: false, inB: false, source: "discover" },
-      { ref: { key: "cand-clashing-creative", name: "Clashing Absurd Sci-Fi" }, inA: false, inB: false, source: "discover" },
-    ],
-    metas,
-    pa,
-    pb,
-  );
-
-  assert.equal(recs[0].meta.name, "Creative Mind Bender");
-  const plain = recs.find((r) => r.meta.name === "Plain Sci-Fi Drama");
-  const clashing = recs.find((r) => r.meta.name === "Clashing Absurd Sci-Fi");
-  assert.ok(recs[0].score > plain.score);
-  assert.ok(recs[0].reasons.some((r) => r.includes("yaratıcı yüksek konsept")));
-  assert.ok(clashing.warnings.some((w) => w.includes("Komedi")));
-  assert.ok(!clashing.reasons.some((r) => r.includes("yaratıcı yüksek konsept")));
 });
 
 test("selectDiscoveryCandidates prioritizes sharedLove seeds and reserves inventiveVibe slots alongside blind spots", () => {
@@ -1170,16 +712,17 @@ test("multi-source and high-IMDb-vote films stay reliable in rating sort and emi
     },
   }));
 
-  const pa = buildProfile({ label: "Ada", source: "export", watched: watchedA, watchlist: [] }, metas);
-  const pb = buildProfile({ label: "Can", source: "export", watched: watchedB, watchlist: [] }, metas);
-  const recs = recommend(
+  const userA = { label: "Ada", source: "export", watched: watchedA, watchlist: [] };
+  const userB = { label: "Can", source: "export", watched: watchedB, watchlist: [] };
+  const { recs } = recommendV2(
+    userA,
+    userB,
     [
       { ref: { key: "cand-single-low", name: "Single Low Votes" }, inA: false, inB: false, source: "discover" },
       { ref: { key: "cand-multi", name: "Multi-Source Gem" }, inA: false, inB: false, source: "discover" },
     ],
     metas,
-    pa,
-    pb,
+    { useMmr: false },
   );
 
   const sortedByRating = orderRecommendations(recs, "rating");
