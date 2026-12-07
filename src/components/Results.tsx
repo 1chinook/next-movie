@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { FEEDBACK_TAGS, type CoupleStrategy, type EngineVersion, type FeedbackEntry, type FeedbackTagId } from "@/lib/engine/index";
+import { FEEDBACK_TAGS, type CoupleStrategy, type FeedbackEntry, type FeedbackTagId } from "@/lib/engine/index";
 import { AUDIENCES, MOODS, audienceOf, moodsFor, type Audience, type Mood } from "@/lib/moviePreferences";
 import { formatRatingSources } from "@/lib/ratings";
 import { orderRecommendations, RECOMMENDATION_PAGE_SIZE, SORTS, type RecommendationSort } from "@/lib/recommendationOrder";
@@ -280,8 +280,6 @@ export function Recommendations({
   dismissed = [],
   onUndoDismiss,
   onClearDismissed,
-  engineVersion = "v2",
-  onEngineVersionChange,
   strategy = "least_misery",
   onStrategyChange,
 }: {
@@ -297,8 +295,6 @@ export function Recommendations({
   dismissed?: FeedbackEntry[];
   onUndoDismiss?: (key: string) => void;
   onClearDismissed?: () => void;
-  engineVersion?: EngineVersion;
-  onEngineVersionChange?: (v: EngineVersion) => void;
   strategy?: CoupleStrategy;
   onStrategyChange?: (s: CoupleStrategy) => void;
 }) {
@@ -494,41 +490,20 @@ export function Recommendations({
             </select>
           </label>
         </div>
-        {(onStrategyChange || onEngineVersionChange) && (
+        {onStrategyChange && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3 text-xs text-muted">
-            {onStrategyChange && (
-              <label className="flex items-center gap-2">
-                <span>Seçim stratejisi</span>
-                <select
-                  className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs text-foreground"
-                  value={strategy}
-                  disabled={engineVersion !== "v2"}
-                  onChange={(event) => onStrategyChange(event.target.value as CoupleStrategy)}
-                >
-                  <option value="least_misery">İkimiz de memnun olalım</option>
-                  <option value="balanced">Ortalama denge</option>
-                  <option value="delight">Birinin favorisi öne çıksın</option>
-                </select>
-              </label>
-            )}
-            {onEngineVersionChange && (
-              <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-background p-0.5" role="group" aria-label="Öneri motoru sürümü">
-                {([
-                  ["v2", "Vibe Motoru (v2)"],
-                  ["v1", "Klasik (v1)"],
-                ] as const).map(([v, label]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={engineVersion === v}
-                    onClick={() => onEngineVersionChange(v)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium ${engineVersion === v ? "bg-panel-2 text-white" : "text-muted hover:text-foreground"}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
+            <label className="flex items-center gap-2">
+              <span>Seçim stratejisi</span>
+              <select
+                className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs text-foreground"
+                value={strategy}
+                onChange={(event) => onStrategyChange(event.target.value as CoupleStrategy)}
+              >
+                <option value="least_misery">İkimiz de memnun olalım</option>
+                <option value="balanced">Ortalama denge</option>
+                <option value="delight">Birinin favorisi öne çıksın</option>
+              </select>
+            </label>
           </div>
         )}
         {audience && <p className="text-xs text-muted">{audienceHint}. Oy sayısı bilinmeyenler bu filtreye girmez.</p>}

@@ -9,7 +9,7 @@ import { trainPersonModel, type FeedbackEntry, type PersonModel } from "./profil
 import { mmrRerank } from "./rerank";
 import { scoreCoupleCandidate } from "./score";
 
-export type { CoupleStrategy, EngineVersion, FeedbackTagId } from "./config";
+export type { CoupleStrategy, FeedbackTagId } from "./config";
 export { FEEDBACK_TAGS } from "./config";
 export { extractVibeVector } from "./vibe";
 export { buildCorpusStats, buildFilmRepresentation, filmSimilarity } from "./features";

@@ -12,7 +12,6 @@ import {
   DEPTH_LIMITS,
   pickProfileFilms,
   profileSummary,
-  recommend,
   type Candidate,
   type Compatibility,
   type Depth,
@@ -22,7 +21,6 @@ import {
 import {
   recommendV2,
   type CoupleStrategy,
-  type EngineVersion,
   type FeedbackEntry,
   type FeedbackTagId,
 } from "@/lib/engine/index";
@@ -54,7 +52,6 @@ interface AnalysisData {
   cached?: {
     history: WatchedTogether[];
     dismissed: FeedbackEntry[];
-    engineVersion: EngineVersion;
     strategy: CoupleStrategy;
     result: Result;
   };
@@ -72,7 +69,6 @@ function evaluate(
   data: AnalysisData,
   history: WatchedTogether[],
   dismissed: FeedbackEntry[],
-  engineVersion: EngineVersion,
   strategy: CoupleStrategy,
 ): Result {
   const { a, b, pa, pb, compat, metadata } = analyzeProfiles(data.users, data.metas, history);
@@ -96,13 +92,11 @@ function evaluate(
     const tmdbId = metadata.get(ref.key)?.tmdbId;
     return tmdbId === undefined || !historyTmdbIds.has(tmdbId);
   });
-  const recs = engineVersion === "v2"
-    ? recommendV2(a, b, candidates, metadata, {
-        excludeTmdbIds: watchedTmdbIds,
-        strategy,
-        feedback: collectEngineFeedback(history, dismissed),
-      }).recs
-    : recommend(candidates, metadata, pa, pb, watchedTmdbIds);
+  const { recs } = recommendV2(a, b, candidates, metadata, {
+    excludeTmdbIds: watchedTmdbIds,
+    strategy,
+    feedback: collectEngineFeedback(history, dismissed),
+  });
   return { profiles: [pa, pb], compat, recs, warning: data.warning };
 }
 
@@ -242,7 +236,6 @@ export default function Home() {
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [history, setHistory] = useState<WatchedTogether[]>([]);
   const [dismissed, setDismissed] = useState<FeedbackEntry[]>([]);
-  const [engineVersion, setEngineVersion] = useState<EngineVersion>("v2");
   const [strategy, setStrategy] = useState<CoupleStrategy>("least_misery");
   const [historyError, setHistoryError] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -496,8 +489,8 @@ export default function Home() {
       const latestHistory = readHistory(key);
       const data: AnalysisData = { users: [a, b], depth, metas, discoveries, warning };
       if (aiEnabled) {
-        const initialResult = evaluate(data, latestHistory, currentDismissed, engineVersion, strategy);
-        data.cached = { history: latestHistory, dismissed: currentDismissed, engineVersion, strategy, result: initialResult };
+        const initialResult = evaluate(data, latestHistory, currentDismissed, strategy);
+        data.cached = { history: latestHistory, dismissed: currentDismissed, strategy, result: initialResult };
         if (initialResult.recs.length) askAi(initialResult);
       }
       setHistory(latestHistory);
@@ -513,11 +506,11 @@ export default function Home() {
   const result = useMemo(() => {
     if (!analysisData) return null;
     const c = analysisData.cached;
-    if (c && c.history === history && c.dismissed === dismissed && c.engineVersion === engineVersion && c.strategy === strategy) {
+    if (c && c.history === history && c.dismissed === dismissed && c.strategy === strategy) {
       return c.result;
     }
-    return evaluate(analysisData, history, dismissed, engineVersion, strategy);
-  }, [analysisData, history, dismissed, engineVersion, strategy]);
+    return evaluate(analysisData, history, dismissed, strategy);
+  }, [analysisData, history, dismissed, strategy]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:gap-7 sm:px-6 sm:py-9">
@@ -712,8 +705,6 @@ export default function Home() {
             dismissed={dismissed}
             onUndoDismiss={(key) => updateDismissed(historyKey, (existing) => existing.filter((item) => item.key !== key))}
             onClearDismissed={() => updateDismissed(historyKey, () => [])}
-            engineVersion={engineVersion}
-            onEngineVersionChange={(v) => { setEngineVersion(v); resetAi(); }}
             strategy={strategy}
             onStrategyChange={(s) => { setStrategy(s); resetAi(); }}
             a={result.profiles[0].label}

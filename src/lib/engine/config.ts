@@ -1,6 +1,5 @@
 import type { VibeAxis } from "../types";
 
-export type EngineVersion = "v2" | "v1";
 export type CoupleStrategy = "least_misery" | "balanced" | "delight";
 
 export const VIBE_AXES: readonly VibeAxis[] = [
