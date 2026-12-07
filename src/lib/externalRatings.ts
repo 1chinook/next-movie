@@ -14,11 +14,24 @@ import type { FilmMeta, FilmRatings } from "./types";
 const IMDB_DATASET_URL = "https://datasets.imdbws.com/title.ratings.tsv.gz";
 const IMDB_CACHE_FILE = path.join(process.cwd(), ".cache", "imdb-ratings.tsv.gz");
 const IMDB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const IMDB_IDLE_EVICT_MS = 15 * 60 * 1000;
 const RETRY_COOLDOWN_MS = 10 * 60 * 1000;
 
 let imdbMap: Map<string, number> | null = null;
 let imdbLoad: Promise<Map<string, number> | null> | null = null;
+let imdbLoadedAt = 0;
+let imdbEvictTimer: NodeJS.Timeout | null = null;
 let imdbRetryAfter = 0;
+
+function touchImdbIdleEviction() {
+  if (imdbEvictTimer) clearTimeout(imdbEvictTimer);
+  imdbEvictTimer = setTimeout(() => {
+    imdbMap = null;
+    imdbLoadedAt = 0;
+    imdbEvictTimer = null;
+  }, IMDB_IDLE_EVICT_MS);
+  imdbEvictTimer.unref?.();
+}
 
 let mdblistRetryAfter = 0;
 let omdbRetryAfter = 0;
@@ -131,7 +144,10 @@ async function parseImdbGzip(filePath: string): Promise<Map<string, number>> {
 }
 
 async function getImdbMap(): Promise<Map<string, number> | null> {
-  if (imdbMap) return imdbMap;
+  if (imdbMap && Date.now() - imdbLoadedAt < IMDB_MAX_AGE_MS) {
+    touchImdbIdleEviction();
+    return imdbMap;
+  }
   if (imdbLoad) return imdbLoad;
 
   imdbLoad = (async () => {
@@ -140,6 +156,8 @@ async function getImdbMap(): Promise<Map<string, number> | null> {
       if (!available) return null;
       const loaded = await parseImdbGzip(IMDB_CACHE_FILE);
       imdbMap = loaded;
+      imdbLoadedAt = Date.now();
+      touchImdbIdleEviction();
       return loaded;
     } catch {
       imdbRetryAfter = Date.now() + RETRY_COOLDOWN_MS;

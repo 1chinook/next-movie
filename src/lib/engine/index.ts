@@ -4,7 +4,7 @@ import { compareRecommendationScore } from "../utils";
 import { deduplicateCandidates } from "./candidates";
 import { ENGINE_CONFIG, type CoupleStrategy } from "./config";
 import { buildExplanation } from "./explain";
-import { buildCorpusStats, buildFilmRepresentation, type CorpusStats, type FilmRepresentation } from "./features";
+import { buildCorpusStats, buildFilmRepresentation, type FilmRepresentation } from "./features";
 import { trainPersonModel, type FeedbackEntry, type PersonModel } from "./profile";
 import { mmrRerank } from "./rerank";
 import { scoreCoupleCandidate } from "./score";
@@ -29,7 +29,6 @@ interface EngineV2Result {
   modelA: PersonModel;
   modelB: PersonModel;
   representations: Map<string, FilmRepresentation>;
-  corpus: CorpusStats;
 }
 
 /**
@@ -117,6 +116,5 @@ export function recommendV2(
     modelA,
     modelB,
     representations,
-    corpus,
   };
 }

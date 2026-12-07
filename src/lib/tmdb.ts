@@ -64,6 +64,7 @@ interface TmdbPersonCreditsResponse {
   crew?: (TmdbMovieSummary & { job?: string })[];
 }
 
+const MAX_PERSON_CACHE = 2000;
 const personIdCache = new Map<string, number | null>();
 
 async function resolveDirectorId(name: string): Promise<number | null> {
@@ -86,6 +87,10 @@ async function resolveDirectorId(name: string): Promise<number | null> {
       })
       .sort((a, b) => b.score - a.score)[0];
     const resolved = best && best.score >= 100 ? best.id : null;
+    if (personIdCache.size >= MAX_PERSON_CACHE) {
+      const oldest = personIdCache.keys().next().value;
+      if (oldest !== undefined) personIdCache.delete(oldest);
+    }
     personIdCache.set(cacheKey, resolved);
     return resolved;
   } catch {

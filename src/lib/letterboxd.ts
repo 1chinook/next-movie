@@ -143,6 +143,7 @@ export async function scrapeUser(rawUsername: string, maxPages = 40) {
 // ---------------------------------------------------------------------------
 
 const CACHE_FILE = path.join(process.cwd(), ".cache", "films.json");
+const MAX_MEM_CACHE_ENTRIES = 6000;
 let memCache: Map<string, FilmMeta> | null = null;
 let cacheLoad: Promise<Map<string, FilmMeta>> | undefined;
 let writeTimer: NodeJS.Timeout | null = null;
@@ -150,10 +151,30 @@ let cacheVersion = 0;
 let catalogRepsCache: { version: number; reps: Map<string, FilmRepresentation> } | null = null;
 let tmdbRetryAfter = 0;
 
+function pruneMemCache(c: Map<string, FilmMeta>) {
+  if (c.size <= MAX_MEM_CACHE_ENTRIES) return;
+  // First drop legacy v2/unversioned entries
+  for (const key of c.keys()) {
+    if (c.size <= MAX_MEM_CACHE_ENTRIES) return;
+    if (key.startsWith("tmdb-v2:") || key.startsWith("tmdbid-v2:") || key.startsWith("tmdb:") || key.startsWith("tmdbid:")) {
+      c.delete(key);
+    }
+  }
+  // Then evict oldest entries (FIFO/LRU order)
+  for (const key of c.keys()) {
+    if (c.size <= MAX_MEM_CACHE_ENTRIES) return;
+    c.delete(key);
+  }
+}
+
 async function cache(): Promise<Map<string, FilmMeta>> {
   if (memCache) return memCache;
   cacheLoad ??= fs.readFile(CACHE_FILE, "utf8")
-    .then((raw) => new Map<string, FilmMeta>(Object.entries(JSON.parse(raw))))
+    .then((raw) => {
+      const loaded = new Map<string, FilmMeta>(Object.entries(JSON.parse(raw)));
+      pruneMemCache(loaded);
+      return loaded;
+    })
     .catch(() => new Map<string, FilmMeta>());
   memCache = await cacheLoad;
   return memCache;
@@ -161,10 +182,12 @@ async function cache(): Promise<Map<string, FilmMeta>> {
 
 function scheduleWrite() {
   cacheVersion++;
+  if (memCache) pruneMemCache(memCache);
   if (writeTimer) return;
   writeTimer = setTimeout(async () => {
     writeTimer = null;
     if (!memCache) return;
+    pruneMemCache(memCache);
     try {
       await fs.mkdir(path.dirname(CACHE_FILE), { recursive: true });
       await fs.writeFile(CACHE_FILE, JSON.stringify(Object.fromEntries(memCache)));
