@@ -15,7 +15,7 @@
 - **Veri Girişi:** Letterboxd export ZIP/CSV yükleme (önerilen) veya herkese açık kullanıcı adı.
 - **Zevk Profili:** Puanları kişinin kendi ortalamasına göre normalize ederek tür, yönetmen, oyuncu, dönem ve ülke tercihlerini çıkarır.
 - **Uyum Analizi:** Uyum skoru, puan korelasyonu, tür karşılaştırması, ortak favoriler ve çatışma noktaları.
-- **Akıllı Öneri (v2 Vibe Motoru):** 8 boyutlu sürekli vibe vektörü (ton, mizah, tempo, sıcaklık, sertlik, sürrealizm, derinlik, erişilebilirlik), TF-IDF anlamsal benzerlik, kişi bazlı öğrenilen Ridge regresyonu + k-NN modeli, yapılandırılabilir çift stratejisi, MMR çeşitlilik ve yerel katalog komşu keşfi. İsteğe bağlı olarak klasik `v1` motoruyla yan yana karşılaştırılabilir.
+- **Akıllı Öneri (v2 Vibe Motoru):** 8 boyutlu sürekli vibe vektörü (ton, mizah, tempo, sıcaklık, sertlik, sürrealizm, derinlik, erişilebilirlik), TF-IDF anlamsal benzerlik, kişi bazlı öğrenilen Ridge regresyonu + k-NN modeli, yapılandırılabilir çift stratejisi, MMR çeşitlilik ve yerel katalog komşu keşfi.
 - **Ortak İzleme ve Geri Bildirim Döngüsü:** Öneri kartlarından "Birlikte izledik" veya "İlgimizi çekmedi / Neden?" etiketleriyle motoru anlık eğitin; "Birlikte izledikleriniz" bölümünden TMDB/önbellek aramasıyla dışarıdan film ekleyin.
 - **TMDB ve Gemini (Opsiyonel):** `TMDB_API_KEY` / `TMDB_READ_TOKEN` ile zengin film metadatası (`.cache/films.json` önbellekli) ve `GEMINI_API_KEY` ile tek seferlik toplu (20'li) vibe zenginleştirme ile kişiselleştirilmiş öneri gerekçeleri.
 - **Çoklu Puan Kaynağı:** TMDB + IMDb kamuya açık veri seti (`.cache/imdb-ratings.tsv.gz`) ek anahtar gerekmeden birleştirilir; opsiyonel `MDBLIST_API_KEY` ve `OMDB_API_KEY` ile Letterboxd, Rotten Tomatoes ve Metacritic puanları da eklenir.
